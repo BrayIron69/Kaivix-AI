@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, status
 
 from auth import business_api_keys
 from core_ai.business_config import BusinessConfigError, DEFAULT_BUSINESS_ID
 from schemas.chat import (
+    CONVERSATION_ID_PATTERN,
     MAX_MESSAGE_LENGTH,
     VISITOR_ID_PATTERN,
     ChatRequest,
@@ -10,8 +11,9 @@ from schemas.chat import (
     ConversationListResponse,
     ConversationMessagesResponse,
 )
+import os
+
 from services.chat_service import ChatService
-from utils.logger import Logger
 
 # Most threads one request may ask for. The store has its own default
 # (see DEFAULT_CONVERSATION_LIMIT); this is the ceiling a caller cannot
@@ -35,9 +37,40 @@ chat_service = ChatService()
 API_KEY_HEADER = "X-API-Key"
 
 
+def client_key(request: Request) -> str:
+    """
+    The caller's IP, for per-client rate limiting.
+
+    Behind Render's proxy request.client.host is the proxy, which every
+    visitor shares, so the address comes from X-Forwarded-For instead. Only
+    the entry appended by our own proxy is trustworthy -- anything to its
+    left was supplied by the caller and could be rotated to dodge the
+    limit. TRUSTED_PROXY_HOPS says how many proxies sit in front of the app
+    (1 on Render), i.e. which entry from the right to use. 0 ignores the
+    header entirely.
+    """
+    try:
+        hops = int(os.getenv("TRUSTED_PROXY_HOPS", "1"))
+    except ValueError:
+        hops = 1
+
+    forwarded = [
+        part.strip()
+        for part in request.headers.get("x-forwarded-for", "").split(",")
+        if part.strip()
+    ]
+    if hops > 0 and len(forwarded) >= hops:
+        return forwarded[-hops]
+
+    return request.client.host if request.client else "unknown"
+
+
+def enforce_client_rate_limit(request: Request) -> None:
+    chat_service.check_client_rate(client_key(request))
+
+
 def require_business_api_key(
     business_id: str,
-    request: Request,
     x_api_key: str | None = Header(default=None, alias=API_KEY_HEADER),
 ) -> None:
     """
@@ -71,41 +104,6 @@ def require_business_api_key(
     read on every call, never cached at import.
     """
     if not business_api_keys.verify_key(business_id, x_api_key):
-        # --- TEMPORARY DEBUG LOGGING -- remove once the live Vapi 401 is
-        # diagnosed (see chat log ~2026-08-22, "isolate the real 401").
-        # Never logs the raw key -- only lengths and SHA-256 hashes, same
-        # non-echo discipline as test_401_does_not_echo_the_presented_key.
-        # `x_api_key` is what FastAPI bound from the header; `raw_header`
-        # is read directly off the ASGI request, independent of FastAPI's
-        # own parsing, to catch anything upstream altering the value
-        # before it reaches the comparison. `expected_hash` is already a
-        # one-way SHA-256 hash at rest in BUSINESS_API_KEYS, so logging it
-        # exposes nothing the env var doesn't already hold.
-        raw_header = request.headers.get(API_KEY_HEADER)
-        expected_hash = business_api_keys._load_key_hashes().get(business_id)
-        debug_line = (
-            "[AuthDebug-TEMP] "
-            f"path={request.url.path!r} business_id={business_id!r} | "
-            f"parsed_key len={len(x_api_key) if x_api_key else 0} "
-            f"sha256={business_api_keys.hash_key(x_api_key) if x_api_key else None} | "
-            f"raw_header len={len(raw_header) if raw_header else 0} "
-            f"sha256={business_api_keys.hash_key(raw_header) if raw_header else None} | "
-            f"expected_hash_configured={expected_hash is not None} "
-            f"expected_hash={expected_hash}"
-        )
-        # Logger() alone writes only to logs/app.log on local disk -- on
-        # Render (no persistent disk, and the dashboard's Logs view is
-        # stdout/stderr only) that file is invisible and gets wiped on
-        # the next deploy. print() is what actually reaches the captured
-        # log stream, same reasoning ConversationEngine._log_turn_summary
-        # already documents ("stdout is not a safer destination than the
-        # log file -- under a container runtime it is collected the same
-        # way"). Both are kept: print for Render's Logs view, Logger for
-        # local/file-based debugging.
-        print(debug_line)
-        Logger().error(debug_line)
-        # --- END TEMPORARY DEBUG LOGGING ---
-
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=(
@@ -166,7 +164,11 @@ def _handle(request: ChatRequest, business_id: str) -> ChatResponse:
     )
 
 
-@router.post("", response_model=ChatResponse)
+@router.post(
+    "",
+    response_model=ChatResponse,
+    dependencies=[Depends(enforce_client_rate_limit)],
+)
 def chat(request: ChatRequest):
     """
     The original endpoint, unchanged in behaviour.
@@ -188,7 +190,11 @@ def chat(request: ChatRequest):
     return _handle(request, DEFAULT_BUSINESS_ID)
 
 
-@router.get("/conversations", response_model=ConversationListResponse)
+@router.get(
+    "/conversations",
+    response_model=ConversationListResponse,
+    dependencies=[Depends(enforce_client_rate_limit)],
+)
 def list_conversations(
     visitor_id: str = Query(
         ...,
@@ -235,9 +241,10 @@ def list_conversations(
 @router.get(
     "/conversations/{conversation_id}",
     response_model=ConversationMessagesResponse,
+    dependencies=[Depends(enforce_client_rate_limit)],
 )
 def get_conversation(
-    conversation_id: str,
+    conversation_id: str = Path(..., pattern=CONVERSATION_ID_PATTERN),
     visitor_id: str = Query(
         ...,
         pattern=VISITOR_ID_PATTERN,

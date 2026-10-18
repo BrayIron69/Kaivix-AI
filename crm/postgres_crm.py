@@ -110,13 +110,6 @@ class PostgresCRM(BaseCRM):
 
         return data
 
-    def _merge(self, existing, incoming):
-        merged = existing.copy()
-        for key, value in incoming.items():
-            if value not in ("", None):
-                merged[key] = value
-        return merged
-
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -181,16 +174,20 @@ class PostgresCRM(BaseCRM):
         return self.get_lead_by_email(email, business_id=business_id)
 
     def get_all_leads(self, business_id=DEFAULT_BUSINESS_ID):
+        """business_id=None returns every business's leads (admin only)."""
         conn = postgres.get_connection()
         with conn.cursor() as cursor:
-            cursor.execute(
-                """
-                SELECT * FROM leads
-                WHERE business_id = %s
-                ORDER BY created_at DESC
-                """,
-                (business_id,),
-            )
+            if business_id is None:
+                cursor.execute("SELECT * FROM leads ORDER BY created_at DESC")
+            else:
+                cursor.execute(
+                    """
+                    SELECT * FROM leads
+                    WHERE business_id = %s
+                    ORDER BY created_at DESC
+                    """,
+                    (business_id,),
+                )
             rows = cursor.fetchall()
         conn.close()
 

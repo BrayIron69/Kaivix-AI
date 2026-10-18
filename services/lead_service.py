@@ -1,6 +1,7 @@
 from core_ai.business_config import DEFAULT_BUSINESS_ID
 from crm.base_crm import BaseCRM
 from crm.registry import get_crm_provider
+from utils.logger import Logger
 
 # "internal" means this codebase's own database, resolving to postgres
 # when DATABASE_URL is set and sqlite otherwise (see
@@ -110,11 +111,10 @@ class LeadService:
         return normalized
 
     def save(self, lead, business_id=DEFAULT_BUSINESS_ID):
-        print("[LeadService] Saving lead...")
         result = self.crm.save_lead(
             self._normalize_payload(lead), business_id=business_id
         )
-        print("[LeadService] Lead saved.")
+        Logger().info("[LeadService] Lead saved.")
         return result
 
     # Backward compatibility

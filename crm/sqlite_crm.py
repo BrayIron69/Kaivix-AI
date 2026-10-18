@@ -45,15 +45,6 @@ class SQLiteCRM(BaseCRM):
 
         return data
 
-    def _merge(self, existing, incoming):
-        merged = existing.copy()
-
-        for key, value in incoming.items():
-            if value not in ("", None):
-                merged[key] = value
-
-        return merged
-
     # --------------------------------------------------
     # Public API
     # --------------------------------------------------
@@ -71,7 +62,6 @@ class SQLiteCRM(BaseCRM):
         # INSERT
         # --------------------------------------------------
         if existing is None:
-            print(f"[SQLiteCRM] Creating new lead: {email}")
 
             conn = get_connection()
             cursor = conn.cursor()
@@ -123,13 +113,11 @@ class SQLiteCRM(BaseCRM):
             conn.commit()
             conn.close()
 
-            print(f"[SQLiteCRM] Save complete: {email}")
             return self.get_lead_by_email(email, business_id=business_id)
 
         # --------------------------------------------------
         # UPDATE
         # --------------------------------------------------
-        print(f"[SQLiteCRM] Updating existing lead: {email}")
 
         existing = self._lead_to_dict(existing)
         merged = self._merge(existing, lead)
@@ -141,22 +129,25 @@ class SQLiteCRM(BaseCRM):
 
         self.update_lead(email, business_id=business_id, **merged)
 
-        print(f"[SQLiteCRM] Save complete: {email}")
         return self.get_lead_by_email(email, business_id=business_id)
 
     def get_all_leads(self, business_id=DEFAULT_BUSINESS_ID):
+        """business_id=None returns every business's leads (admin only)."""
         conn = get_connection()
         cursor = conn.cursor()
 
-        cursor.execute(
-            """
-            SELECT *
-            FROM leads
-            WHERE business_id = ?
-            ORDER BY created_at DESC
-            """,
-            (business_id,),
-        )
+        if business_id is None:
+            cursor.execute("SELECT * FROM leads ORDER BY created_at DESC")
+        else:
+            cursor.execute(
+                """
+                SELECT *
+                FROM leads
+                WHERE business_id = ?
+                ORDER BY created_at DESC
+                """,
+                (business_id,),
+            )
 
         rows = cursor.fetchall()
         conn.close()

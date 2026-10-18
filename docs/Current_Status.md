@@ -2,7 +2,7 @@
 
 **Version:** 1.0
 **Status:** Active Development
-**Last Updated:** 2026-08-18
+**Last Updated:** 2026-10-17
 
 ---
 
@@ -37,6 +37,8 @@ Milestone 7 (Model Migration, the Fabricated-Action-Claims Investigation, Real G
 
 **Overall Progress**
 🟩 BusinessConfig refactoring backlog complete (7/7). 🟩 Milestone 5 complete. 🟩 Milestone 6 complete (post-Milestone-5 hardening: live outage fix, real provider interfaces, security review, Phase 5 authentication — see `docs/Milestone_Log.md`). 🟩 Milestone 7 complete: LLM migrated to `openai/gpt-oss-120b` (Groq decommissioned the prior model), a fabricated-action-claims gap closed with a real deterministic gate (not just a prompt rule — see Decision #030), real Gmail sending wired to the conversation-summary case, and a knowledge base content rewrite. **469 automated tests passing** (verified by running `python -m unittest discover -s tests` on 2026-08-18, not carried over from a previous doc revision).
+
+🟩 Security hardening pass (2026-10-17): calendar OAuth connect is admin-only, chat is rate limited and conversation length capped, conversations are owned by the visitor who started them, long-term memory is no longer recalled on an unverified email (Decision #034), admin POSTs are CSRF-checked, dependencies pinned, CI added. **860 tests passing, 14 skipped** (`python -m pytest -q` on 2026-10-17). Use pytest, not `unittest`: `tests/conftest.py` only runs under pytest.
 
 Not yet done: a real end-to-end booking test against a live calendar, and deployment + production testing. The conversation-quality eval suite is currently **unrunnable** against Groq's free tier — see Known Issues.
 

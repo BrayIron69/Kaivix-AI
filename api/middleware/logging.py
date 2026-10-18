@@ -20,15 +20,8 @@ def register_logging_middleware(app: FastAPI):
             f"{response.status_code} - {duration:.2f}ms"
         )
 
-        # Render has no persistent disk, and its Logs view is stdout/stderr
-        # only -- a plain `logging.getLogger(__name__)` with no handler
-        # attached is invisible there, which is exactly what silently
-        # discarded this line's real, computed duration for as long as
-        # this middleware has existed. print() is what actually reaches
-        # the captured log stream; Logger() keeps the same line in the
-        # local file too. Same pairing ConversationEngine._log_turn and
-        # require_business_api_key's auth diagnostic already use.
-        print(line)
+        # Logger writes to stdout as well as the log file, which is what
+        # makes this line visible in Render's Logs view.
         Logger().info(line)
 
         return response

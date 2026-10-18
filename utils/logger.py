@@ -2,6 +2,7 @@ import hashlib
 import logging
 import os
 import re
+import sys
 from pathlib import Path
 
 # Imported for its side effect (load_dotenv at import time), so the
@@ -11,6 +12,10 @@ import utils.env  # noqa: F401
 
 # How much free text is kept from unbounded visitor-written fields. Long
 # enough to be recognisable in a log line, short enough to bound it.
+# Anchored to the repo, not the working directory, so the log lands in the
+# same place however the app is started.
+_LOG_DIRECTORY = Path(__file__).resolve().parent.parent / "logs"
+
 _FREE_TEXT_LIMIT = 60
 
 # The same guard for text that is a whole turn or a generated narrative rather
@@ -199,25 +204,32 @@ class Logger:
     """
 
     def __init__(self):
-        log_directory = Path("logs")
-        log_directory.mkdir(exist_ok=True)
-
         self.logger = logging.getLogger("KaivixLogger")
 
         if not self.logger.handlers:
-            self.logger.setLevel(logging.INFO)
+            log_directory = _LOG_DIRECTORY
+            log_directory.mkdir(exist_ok=True)
 
-            file_handler = logging.FileHandler(
-                log_directory / "app.log",
-                encoding="utf-8"
-            )
+            self.logger.setLevel(logging.INFO)
 
             formatter = logging.Formatter(
                 "%(asctime)s | %(levelname)s | %(message)s"
             )
 
+            file_handler = logging.FileHandler(
+                log_directory / "app.log",
+                encoding="utf-8"
+            )
             file_handler.setFormatter(formatter)
             self.logger.addHandler(file_handler)
+
+            # Render's Logs view (and any container runtime) only shows
+            # stdout/stderr, and the log file is wiped on every deploy, so
+            # every line also goes to stdout. Callers no longer need a
+            # print() next to each Logger call.
+            stream_handler = logging.StreamHandler(sys.stdout)
+            stream_handler.setFormatter(formatter)
+            self.logger.addHandler(stream_handler)
 
     # ---------- Generic ----------
 

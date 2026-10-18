@@ -83,7 +83,9 @@ def _run_child(program: str, env_overrides: dict | None = None) -> dict:
 # would mean a real network call to accounts.google.com.
 _PROBE_OAUTH_ROUTE = textwrap.dedent(
     """
-    import json
+    import json, os
+    os.environ["ADMIN_USERNAME"] = "probe-admin"
+    os.environ["ADMIN_PASSWORD"] = "probe-password"
     from fastapi.testclient import TestClient
     import api.main
 
@@ -91,6 +93,7 @@ _PROBE_OAUTH_ROUTE = textwrap.dedent(
     response = client.get(
         "/oauth/google/connect",
         params={"business_id": "kaivix"},
+        auth=("probe-admin", "probe-password"),
         follow_redirects=False,
     )
     print(json.dumps({

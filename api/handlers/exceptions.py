@@ -2,7 +2,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import HTTPException
 
-from utils.exceptions import LLMUnavailableError
+import math
+
+from utils.exceptions import (
+    ConversationNotAccessible,
+    LLMUnavailableError,
+    RateLimitExceeded,
+)
 
 
 # Shown to the visitor when the LLM provider is down. Deliberately says the
@@ -61,6 +67,36 @@ def register_exception_handlers(app: FastAPI):
             # Tells well-behaved clients this is worth retrying, and stops
             # any cache from holding on to the failure.
             headers={"Retry-After": "30"},
+        )
+
+    @app.exception_handler(RateLimitExceeded)
+    async def rate_limit_handler(
+        request: Request,
+        exc: RateLimitExceeded,
+    ):
+        return JSONResponse(
+            status_code=429,
+            content={
+                "success": False,
+                "error": {"code": 429, "message": exc.message},
+            },
+            headers={"Retry-After": str(max(1, math.ceil(exc.retry_after)))},
+        )
+
+    @app.exception_handler(ConversationNotAccessible)
+    async def conversation_not_accessible_handler(
+        request: Request,
+        exc: ConversationNotAccessible,
+    ):
+        return JSONResponse(
+            status_code=404,
+            content={
+                "success": False,
+                "error": {
+                    "code": 404,
+                    "message": "No such conversation for this visitor.",
+                },
+            },
         )
 
     @app.exception_handler(Exception)

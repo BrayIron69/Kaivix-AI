@@ -48,3 +48,20 @@ class LLMUnavailableError(Exception):
         detail += ")"
 
         super().__init__(detail)
+
+
+class RateLimitExceeded(Exception):
+    """A caller has sent more requests than its budget allows. Maps to 429."""
+
+    def __init__(self, message: str, retry_after: float):
+        self.message = message
+        self.retry_after = retry_after
+        super().__init__(message)
+
+
+class ConversationNotAccessible(Exception):
+    """
+    The conversation belongs to a different visitor. Maps to 404, the same
+    answer as a conversation that does not exist, so it reveals nothing.
+    """
+

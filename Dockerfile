@@ -12,6 +12,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 # image).
 COPY . .
 
+# Run unprivileged. The app writes its SQLite files and logs/ under /app,
+# so that directory has to belong to the runtime user.
+RUN useradd --create-home --uid 10001 appuser && chown -R appuser /app
+USER appuser
+
 # Cloud Run injects PORT at runtime and requires the container to listen
 # on 0.0.0.0 (not localhost/127.0.0.1) -- without this the platform's
 # health check can never reach the container.

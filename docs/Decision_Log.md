@@ -1866,6 +1866,41 @@ Both new methods were added to `BaseConversationStore` as abstract, so a backend
 
 ---
 
+# Decision #034
+
+## Long-Term Memory Is Written But Not Recalled Into Conversations Until Email Ownership Can Be Verified
+
+**Date**
+
+2026-10-17
+
+**Status**
+
+Accepted. Partially supersedes the recall half of the long-term memory design: `LongTermMemory.remember()` is unchanged, `hydrate()` is no longer called by `ConversationEngine`.
+
+### Context
+
+A security review found that long-term memory was recalled on the strength of an email typed into the public, unauthenticated chat. Typing "my email is ceo@client.com" made `MemoryManager.hydrate_long_term_memory` load that contact's stored profile, copy their name, phone, company, budget, pain points, objections and notes onto the current lead (`LongTermMemory.apply_to_lead`), and put all of it into the system prompt under "WHAT WE KNOW ABOUT THIS VISITOR" and "LONG-TERM MEMORY". Asking "what do you remember about me?" then read a stranger's sales record back to whoever typed their address.
+
+The same review found the CRM upsert had the matching write-side problem: any conversation naming an existing lead's email overwrote that lead's fields.
+
+### Decision
+
+1. `ConversationEngine` no longer calls `hydrate_long_term_memory`. Long-term memory keeps accumulating (`persist_long_term_memory` is unchanged), so nothing is lost and recall can be switched back on once ownership is provable, for example by a one-time code sent to the address.
+2. Restart recovery (the mid-conversation deploy incident covered by `tests/test_lead_profile_survives_restart.py`) used to rely on that hydration. It now replays the conversation's own stored visitor messages through `EntityExtractor`, which reads one message at a time, so the rebuilt lead matches what live extraction produced, and it uses only data from that conversation.
+3. `BaseCRM._merge` (shared by SQLite and Postgres) lets the conversation that created a lead, and admin edits, overwrite fields as before. A different conversation naming the same email can only fill fields that are still empty.
+
+### Consequences
+
+**Benefits**
+- Knowing someone's email no longer reveals what they told Bray, or lets anyone rewrite their CRM record
+
+**Trade-offs**
+- A genuine returning visitor is greeted without memory of earlier sessions until verification exists
+- A genuine returning visitor's updated details (e.g. a new budget) fill gaps but do not overwrite the first conversation's values; the admin dashboard still shows every linked transcript
+
+---
+
 \---
 
 

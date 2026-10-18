@@ -2,7 +2,8 @@ from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from api.routers.admin import require_admin
+from api.routers.admin import require_admin, require_same_origin
+from core_ai.business_config import DEFAULT_BUSINESS_ID
 from crm.lead import Lead
 from schemas.lead import LeadCreate, LeadUpdate, LeadResponse
 from services.lead_service import LeadService
@@ -15,7 +16,7 @@ from services.lead_service import LeadService
 router = APIRouter(
     prefix="/leads",
     tags=["Leads"],
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin), Depends(require_same_origin)],
 )
 
 lead_service = LeadService()
@@ -108,8 +109,8 @@ def _serialize_lead(lead) -> dict:
 
 
 @router.get("", response_model=List[LeadResponse])
-def get_all_leads():
-    leads = lead_service.get_all()
+def get_all_leads(business_id: str = DEFAULT_BUSINESS_ID):
+    leads = lead_service.get_all(business_id=business_id)
 
     return [
         LeadResponse(**_serialize_lead(lead))
@@ -118,8 +119,8 @@ def get_all_leads():
 
 
 @router.get("/{email}", response_model=LeadResponse)
-def get_lead(email: str):
-    lead = lead_service.get_by_email(email)
+def get_lead(email: str, business_id: str = DEFAULT_BUSINESS_ID):
+    lead = lead_service.get_by_email(email, business_id=business_id)
 
     if lead is None:
         raise HTTPException(
@@ -131,18 +132,18 @@ def get_lead(email: str):
 
 
 @router.post("", response_model=LeadResponse, status_code=201)
-def create_lead(lead_data: LeadCreate):
+def create_lead(lead_data: LeadCreate, business_id: str = DEFAULT_BUSINESS_ID):
     payload = lead_data.model_dump()
 
     lead = _build_lead(payload)
-    saved_lead = lead_service.save(lead)
+    saved_lead = lead_service.save(lead, business_id=business_id)
 
     return LeadResponse(**_serialize_lead(saved_lead))
 
 
 @router.put("/{email}", response_model=LeadResponse)
-def update_lead(email: str, update: LeadUpdate):
-    existing = lead_service.get_by_email(email)
+def update_lead(email: str, update: LeadUpdate, business_id: str = DEFAULT_BUSINESS_ID):
+    existing = lead_service.get_by_email(email, business_id=business_id)
 
     if existing is None:
         raise HTTPException(
@@ -157,14 +158,14 @@ def update_lead(email: str, update: LeadUpdate):
     current["email"] = email
 
     lead = _build_lead(current)
-    saved_lead = lead_service.save(lead)
+    saved_lead = lead_service.save(lead, business_id=business_id)
 
     return LeadResponse(**_serialize_lead(saved_lead))
 
 
 @router.delete("/{email}")
-def delete_lead(email: str):
-    success = lead_service.delete(email)
+def delete_lead(email: str, business_id: str = DEFAULT_BUSINESS_ID):
+    success = lead_service.delete(email, business_id=business_id)
 
     if not success:
         raise HTTPException(

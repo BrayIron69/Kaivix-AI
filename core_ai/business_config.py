@@ -10,6 +10,7 @@ PromptBuilder, or QualificationEngine yet. See docs/Business_Config.md.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -19,12 +20,25 @@ from pydantic import BaseModel, EmailStr, Field, ValidationError
 CONFIG_ROOT = Path(__file__).resolve().parent.parent / "config" / "businesses"
 DEFAULT_BUSINESS_ID = "kaivix"
 
+# business_id becomes a directory name under CONFIG_ROOT, so anything that
+# could walk out of it ("..", "/", "\\") must never reach the filesystem.
+BUSINESS_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
 # filename -> (BusinessConfig field name, model class)
 _OPTIONAL_FILES: dict[str, tuple[str, type[BaseModel]]] = {}
 
 
 class BusinessConfigError(Exception):
     """Raised when a business config file is missing (and required) or malformed."""
+
+
+def validate_business_id(business_id: str) -> str:
+    if not isinstance(business_id, str) or not BUSINESS_ID_PATTERN.fullmatch(business_id):
+        raise BusinessConfigError(
+            f"Invalid business_id {business_id!r}: only letters, digits, '_' "
+            f"and '-' are allowed (1-64 characters)."
+        )
+    return business_id
 
 
 class ContactInfo(BaseModel):
@@ -191,6 +205,7 @@ class BusinessConfigRepository:
         if business_id in self._cache:
             return self._cache[business_id]
 
+        validate_business_id(business_id)
         business_dir = self._config_root / business_id
         identity = self._load_identity(business_dir, business_id)
         persona = self._load_persona(business_dir, business_id)

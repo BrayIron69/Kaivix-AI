@@ -137,7 +137,31 @@ body{font-family:'Arial',sans-serif;background:#050505;color:#fff;min-height:100
 <script>
 // ── Config ────────────────────────────────────────────────────
 const API_URL = 'https://kaivix-ai.onrender.com/chat';
-const SESSION_ID = 'session_' + Math.random().toString(36).slice(2);
+// crypto.randomUUID only exists on secure (https) pages; getRandomValues
+// works everywhere, so it backs the id on a plain-http page.
+function randomId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const SESSION_ID = 'session_' + randomId();
+
+// Stable per-browser id that lets the backend list this visitor's own
+// threads. Falls back to a per-page id if storage is unavailable.
+const VISITOR_ID = (() => {
+  const KEY = 'kvx_visitor_id';
+  try {
+    let id = localStorage.getItem(KEY);
+    if (!id) {
+      id = randomId();
+      localStorage.setItem(KEY, id);
+    }
+    return id;
+  } catch (e) {
+    return randomId();
+  }
+})();
 
 // ── State ─────────────────────────────────────────────────────
 let isOpen = false;
@@ -202,6 +226,7 @@ async function sendMessage(text, isOpening) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         conversation_id: SESSION_ID,
+        visitor_id: VISITOR_ID,
         message: text,
       }),
     });
@@ -211,6 +236,8 @@ async function sendMessage(text, isOpening) {
 
     if (data.response) {
       addMessage(data.response, 'agent');
+    } else if (data.error && data.error.message && typeof data.error.message === 'string') {
+      addMessage(data.error.message, 'agent');
     } else {
       addMessage("Sorry, I didn't catch that. Could you say that again?", 'agent');
     }

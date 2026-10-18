@@ -33,6 +33,12 @@ MAX_MESSAGE_LENGTH = 2000
 # brute-forcing, and a real UUID is far past it.
 VISITOR_ID_PATTERN = r"^[A-Za-z0-9_-]{16,100}$"
 
+# conversation_id is client-chosen and is stored, logged and used as a path
+# segment, so it gets the same "unreserved characters only" treatment. No
+# length floor: guessing one no longer exposes anything, because ownership
+# is enforced in ChatService.chat.
+CONVERSATION_ID_PATTERN = r"^[A-Za-z0-9_.:-]{1,128}$"
+
 
 class ChatRequest(BaseModel):
     """
@@ -41,6 +47,7 @@ class ChatRequest(BaseModel):
 
     conversation_id: str = Field(
         ...,
+        pattern=CONVERSATION_ID_PATTERN,
         description="Unique conversation identifier.",
         examples=["conv_001"],
     )

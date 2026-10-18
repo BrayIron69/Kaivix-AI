@@ -63,12 +63,9 @@ def log_backend_choice(component: str, using_postgres: bool) -> None:
     """
     Record which backend a store actually bound to, at construction.
 
-    Deliberately loud and on both print() and Logger(): Render's Logs
-    view is stdout-only, and "which database is this actually writing
-    to" is precisely the question nobody thinks to ask until data has
-    already gone missing. It went missing here once already.
+    Deliberately logged at every construction: "which database is this
+    actually writing to" is precisely the question nobody thinks to ask
+    until data has already gone missing. It went missing here once already.
     """
     backend = "postgres" if using_postgres else "sqlite (EPHEMERAL on Render)"
-    line = f"[Storage] {component} -> {backend}"
-    print(line)
-    Logger().info(line)
+    Logger().info(f"[Storage] {component} -> {backend}")

@@ -15,7 +15,7 @@ something guessable.
 import html
 import os
 import secrets
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 # Imported for its side effect (load_dotenv at import time). This module
 # reads ADMIN_USERNAME / ADMIN_PASSWORD at request time and treats a
@@ -24,7 +24,7 @@ from urllib.parse import quote
 # happened to trigger dotenv -- see utils/env.py.
 import utils.env  # noqa: F401
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from core_ai.business_config import DEFAULT_BUSINESS_ID
@@ -82,10 +82,45 @@ def require_admin(
     return credentials.username
 
 
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def require_same_origin(request: Request) -> None:
+    """
+    CSRF guard for state-changing admin requests.
+
+    Browsers attach cached Basic Auth credentials to every request to this
+    host, including a form POST fired from some other website, so the
+    credential alone does not prove the admin meant to send it. Browsers
+    always send Origin (or at least Referer) on a cross-site POST; if
+    either names a different host, the request is refused. Requests with
+    neither header are not cross-site browser requests (curl, scripts) and
+    are allowed, since they must present credentials explicitly.
+    """
+    if request.method in _SAFE_METHODS:
+        return
+
+    source = request.headers.get("origin") or request.headers.get("referer")
+    if not source:
+        return
+
+    source_host = urlparse(source).netloc.lower()
+    allowed_hosts = {request.headers.get("host", "").lower()}
+    public_base = os.getenv("PUBLIC_BASE_URL", "")
+    if public_base:
+        allowed_hosts.add(urlparse(public_base).netloc.lower())
+
+    if source_host not in allowed_hosts:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cross-site request refused.",
+        )
+
+
 router = APIRouter(
     prefix="/admin",
     tags=["Admin"],
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_admin), Depends(require_same_origin)],
 )
 
 lead_service = LeadService()
@@ -105,6 +140,7 @@ _LIST_COLUMNS = [
     ("timeline", "Timeline", False),
     ("score", "Score", True),
     ("priority", "Temperature", False),
+    ("business_id", "Business", False),
     ("created_at", "Created", False),
 ]
 
@@ -490,8 +526,17 @@ def _render_transcripts(lead: dict) -> str:
     )
 
 
+def _lead_path(lead: dict, suffix: str = "") -> str:
+    """Admin URL for one lead, carrying its business when it isn't the default."""
+    path = "/admin/leads/" + quote(_text(lead.get("email")), safe="") + suffix
+    business_id = _text(lead.get("business_id"))
+    if business_id and business_id != DEFAULT_BUSINESS_ID:
+        path += "?business_id=" + quote(business_id, safe="")
+    return path
+
+
 def _render_row(lead: dict) -> str:
-    detail_url = "/admin/leads/" + quote(_text(lead.get("email")), safe="")
+    detail_url = _lead_path(lead)
 
     # Only the three fields the search box is documented to cover.
     haystack = " ".join(
@@ -531,8 +576,8 @@ def _render_row(lead: dict) -> str:
 
 @router.get("", response_class=HTMLResponse)
 def leads_dashboard():
-    """List every captured lead, most recent first."""
-    leads = [_lead_to_dict(lead) for lead in lead_service.get_all()]
+    """List every captured lead across all businesses, most recent first."""
+    leads = [_lead_to_dict(lead) for lead in lead_service.get_all(business_id=None)]
 
     headers = "".join(
         f'<th data-index="{index}" data-numeric="{1 if numeric else 0}"'
@@ -585,9 +630,9 @@ def leads_dashboard():
 
 
 @router.get("/leads/{email}", response_class=HTMLResponse)
-def lead_detail(email: str):
+def lead_detail(email: str, business_id: str = DEFAULT_BUSINESS_ID):
     """Show every captured field for a single lead."""
-    lead = lead_service.get_by_email(email)
+    lead = lead_service.get_by_email(email, business_id=business_id)
 
     if lead is None:
         raise HTTPException(
@@ -617,7 +662,7 @@ def lead_detail(email: str):
     # reachable by anything that follows GETs (a crawler, a prefetch, a
     # pasted URL). The confirm() is a courtesy on top of that, not the
     # protection itself.
-    delete_action = "/admin/leads/" + quote(_text(data.get("email")), safe="") + "/delete"
+    delete_action = _lead_path({**data, "business_id": business_id}, "/delete")
     danger_zone = (
         '<div class="danger">'
         "<h2>Delete this lead</h2>"
@@ -644,7 +689,7 @@ def lead_detail(email: str):
 
 
 @router.post("/leads/{email}/delete")
-def delete_lead(email: str):
+def delete_lead(email: str, business_id: str = DEFAULT_BUSINESS_ID):
     """
     Delete a lead's CRM record AND every conversation it has had.
 
@@ -671,7 +716,7 @@ def delete_lead(email: str):
     every other admin route -- it is declared once on the router, so a
     new route cannot accidentally ship unauthenticated.
     """
-    lead = lead_service.get_by_email(email)
+    lead = lead_service.get_by_email(email, business_id=business_id)
 
     if lead is None:
         raise HTTPException(
@@ -680,7 +725,6 @@ def delete_lead(email: str):
         )
 
     data = _lead_to_dict(lead)
-    business_id = _text(data.get("business_id")) or DEFAULT_BUSINESS_ID
 
     # Same (business_id, conversation_id) scoping the transcript view
     # uses -- never a bare conversation_id, which is client-generated and

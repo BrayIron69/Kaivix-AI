@@ -7,6 +7,7 @@ from core_ai.business_config import (
     BusinessConfigRepository,
     DEFAULT_BUSINESS_ID,
 )
+from utils.logger import Logger
 
 # Shared, process-lifetime repository for the default (Kaivix) BusinessConfig
 # used whenever a caller doesn't pass one explicitly (same pattern as
@@ -45,7 +46,7 @@ class KnowledgeBase:
                     encoding="utf-8"
                 )
             except Exception as e:
-                print(f"Could not load {file.name}: {e}")
+                Logger().error(f"[KnowledgeBase] Could not load {file.name}: {e}")
 
     def get_relevant_context(
         self,

@@ -18,6 +18,35 @@ class BaseCRM(ABC):
     how one business ends up reading another's leads.
     """
 
+    @staticmethod
+    def _merge(existing: dict, incoming: dict) -> dict:
+        """
+        Merge an incoming save onto the stored lead.
+
+        The same conversation (or an admin edit, which carries no
+        conversation_id) overwrites, so a visitor correcting their own
+        budget is honoured. A DIFFERENT conversation may only fill fields
+        that are still empty: the email is the only link between them, and
+        anyone can type anyone's email into the public chat, so a second
+        conversation must not be able to rewrite the first one's record.
+        """
+        incoming_conversation = incoming.get("conversation_id") or None
+        existing_conversation = existing.get("conversation_id") or None
+        foreign = bool(
+            incoming_conversation
+            and existing_conversation
+            and incoming_conversation != existing_conversation
+        )
+
+        merged = existing.copy()
+        for key, value in incoming.items():
+            if value in ("", None):
+                continue
+            if foreign and existing.get(key) not in ("", None, 0):
+                continue
+            merged[key] = value
+        return merged
+
     @abstractmethod
     def save_lead(self, lead: dict, business_id: str = DEFAULT_BUSINESS_ID):
         """

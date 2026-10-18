@@ -61,10 +61,8 @@ def persist_calendar_refresh_token(
     a real, working calendar connection for this process's lifetime
     regardless of whether this call succeeds). RENDER_API_KEY/
     RENDER_SERVICE_ID missing, a network error, or a malformed existing
-    value are all logged loudly -- both print() and Logger(), the same
-    pairing require_business_api_key and the request-timing middleware
-    already use, since Render's Logs view is stdout/stderr only and a
-    Logger()-only line would be invisible there -- and treated as "this
+    value are all logged at error level (Logger writes to stdout, so this
+    reaches Render's Logs view) and treated as "this
     business's calendar connection will need to be redone after the next
     redeploy" rather than failing the request the business owner is
     sitting in front of.
@@ -323,12 +321,8 @@ def _parse_existing_tokens(raw_existing, logger: Logger) -> dict:
 
 
 def _log_error(logger: Logger, message: str) -> None:
-    line = f"[CalendarTokenRenderSync] {message}"
-    print(line)
-    logger.error(line)
+    logger.error(f"[CalendarTokenRenderSync] {message}")
 
 
 def _log_info(logger: Logger, message: str) -> None:
-    line = f"[CalendarTokenRenderSync] {message}"
-    print(line)
-    logger.info(line)
+    logger.info(f"[CalendarTokenRenderSync] {message}")
