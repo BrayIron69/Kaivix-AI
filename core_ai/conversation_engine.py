@@ -42,6 +42,7 @@ from scheduling.offered_slot_store import (
 )
 from scheduling.slot_matcher import match_offered_slot
 from services.lead_service import LeadService
+from crm import kaivix_zoho
 from tools.email_tool import SendOverviewEmailTool
 from tools.factual_lookup_tool import FactualLookupTool
 from tools.registry import ToolRegistry
@@ -726,6 +727,11 @@ class ConversationEngine:
         long-term memory hydration too.
         """
         if not lead.email or not lead.email.strip():
+            if kaivix_zoho.enabled(self.business_id) and lead.phone:
+                try:
+                    kaivix_zoho.capture_phone(lead.to_dict(), conversation_id, self.business_id)
+                except Exception:
+                    self.logger.error("[Zoho] Failed to queue phone inquiry")
             return
 
         payload = lead.to_dict()

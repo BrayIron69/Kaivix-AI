@@ -1,5 +1,6 @@
 from core_ai.business_config import DEFAULT_BUSINESS_ID
 from crm.base_crm import BaseCRM
+from crm import kaivix_zoho
 from database import postgres
 
 try:
@@ -166,6 +167,8 @@ class PostgresCRM(BaseCRM):
                             lead.get("conversation_id") or None,
                         ),
                     )
+                    if cursor.rowcount == 1:
+                        kaivix_zoho.enqueue(cursor, lead, business_id, new=True)
             conn.close()
             return self.get_lead_by_email(email, business_id=business_id)
 
@@ -177,6 +180,9 @@ class PostgresCRM(BaseCRM):
         merged.pop("business_id", None)
 
         self.update_lead(email, business_id=business_id, **merged)
+        if kaivix_zoho.enabled(business_id) and lead.get("conversation_id"):
+            with postgres.get_connection() as conn:
+                kaivix_zoho.enqueue(conn.cursor(), lead, business_id, new=False)
 
         return self.get_lead_by_email(email, business_id=business_id)
 

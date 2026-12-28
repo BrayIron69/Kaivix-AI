@@ -10,9 +10,11 @@ from api.routers.chat import router as chat_router
 from api.routers.calendar_oauth import router as calendar_oauth_router
 from api.routers.admin import router as admin_router
 from api.routers.voice import router as voice_router
+from crm.kaivix_zoho import lifespan
 
 
 app = FastAPI(
+    lifespan=lifespan,
     title="Kaivix Labs AI Sales Agent API",
     version="1.0.0",
     description="Backend API for the Kaivix Labs AI Sales Agent CRM",
