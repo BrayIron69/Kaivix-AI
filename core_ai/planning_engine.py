@@ -8,6 +8,7 @@ from core_ai.business_config import (
 )
 from core_ai.conversation_plan import ConversationPlan
 from core_ai.intents import Intent
+from core_ai.sales_turn import recently_asked
 from core_ai.stages import ConversationStage
 from tools.factual_lookup_tool import FactualLookupTool
 
@@ -78,6 +79,7 @@ class PlanningEngine:
             business_config = _default_business_config_repository.load(DEFAULT_BUSINESS_ID)
 
         self._field_questions = self._build_field_questions(business_config)
+        self._kaivix = getattr(getattr(business_config, "identity", None), "business_id", None) == "kaivix"
         # Which tools this business switched on. Read once here, the
         # same way the field questions are, so deciding whether to
         # request a tool stays a pure in-memory check and this engine
@@ -150,14 +152,42 @@ class PlanningEngine:
                 `last_assistant_message` is used (instead of re-scanning
                 `history`) to avoid immediately repeating a question.
                 Read-only here — PlanningEngine never writes to it.
-            user_message: This turn's raw visitor message, used only to
-                recognise a simple factual question ("what's today's
-                date"). Optional and defaulting to empty so every
-                existing caller and test keeps working unchanged;
-                without it, factual lookup simply never triggers.
+            user_message: Current request. Kaivix uses the current intent
+                when available, preserving legacy behavior for callers
+                which supply only a lead profile.
         """
+        current = self._kaivix and bool(user_message.strip())
+        if current:
+            # Explicit scheduling is read-only until the visitor picks a slot.
+            # This path must not auto-send an overview to a stored address.
+            if intent == Intent.MEETING_REQUEST:
+                return ConversationPlan(
+                    goal=Intent.MEETING_REQUEST.value, strategy="drive_to_booking",
+                    next_question="They requested a demo. Offer verified times directly. Skip qualification.",
+                    recommended_action="Offer a demo time.",
+                )
+            if intent == Intent.GOODBYE:
+                return ConversationPlan(
+                    goal=Intent.GOODBYE.value, strategy="respect_decline",
+                    next_question="Answer any remaining question. End without a sales pitch, link or follow-up question.",
+                )
+            if intent == Intent.BUYING_SIGNAL:
+                return ConversationPlan(
+                    goal=Intent.BUYING_SIGNAL.value, strategy="offer_relevant_demo",
+                    next_question="Answer the next-step question. Offer one demo of their specific workflow and ask if they want to see it.",
+                )
+            if intent == Intent.PRICING:
+                return ConversationPlan(
+                    goal=Intent.PRICING.value, strategy="explain_pricing",
+                    next_question="Explain setup and ongoing work first. Ask about the workflow only if unknown. No invented figures.",
+                )
+            if intent == Intent.PRODUCT_QUESTION:
+                return ConversationPlan(
+                    goal=Intent.PRODUCT_QUESTION.value, strategy="answer_product_question",
+                    next_question="Answer the question using verified capabilities. Ask one relevant workflow question only if needed.",
+                )
         plan = self._select_plan(
-            stage, intent, goal, lead, qualification, history, working_memory
+            stage, intent, goal, lead, qualification, history, working_memory, current
         )
 
         # Tool requests are attached AFTER the conversational plan is
@@ -176,6 +206,7 @@ class PlanningEngine:
         qualification=None,
         history=None,
         working_memory=None,
+        current=False,
     ) -> ConversationPlan:
         """
         Choose the conversational plan for this turn. Unchanged branch
@@ -195,9 +226,8 @@ class PlanningEngine:
 
         last_assistant_message = self._resolve_last_assistant_message(working_memory, history)
 
-        # 1. Objections always take priority — including over pricing
-        #    and over further qualification questions.
-        if objections or stage == ConversationStage.OBJECTION_HANDLING or intent_value == Intent.OBJECTION.value:
+        # Historical objections are context, not a permanent veto on progress.
+        if (objections and not current) or stage == ConversationStage.OBJECTION_HANDLING or intent_value == Intent.OBJECTION.value:
             return self._plan_objection_handling(goal_value, objections, missing_fields)
 
         # 2. Hot leads (or an explicit closing stage) get steered toward
@@ -224,6 +254,16 @@ class PlanningEngine:
 
         # 3. Otherwise, keep collecting missing qualification info.
         if missing_fields:
+            if current:
+                recent = [m.get("content", "") for m in (history or []) if m.get("role") == "assistant"][-3:]
+                if last_assistant_message and last_assistant_message not in recent:
+                    recent.append(last_assistant_message)
+                missing_fields = [field for field in missing_fields if not recently_asked(field, recent)]
+                if not missing_fields:
+                    return ConversationPlan(
+                        goal=goal_value, strategy="continue_discovery",
+                        next_question="Leave unanswered details alone. Respond to their latest point with a relevant example.",
+                    )
             return self._plan_qualification(
                 goal_value, missing_fields, intent_value, last_assistant_message,
             )
@@ -244,7 +284,7 @@ class PlanningEngine:
             goal=goal_value,
             strategy="acknowledge_and_reframe_objection",
             reasoning=reasoning,
-            next_question="Acknowledge the objection, reframe it briefly, then check if it's resolved.",
+            next_question="Acknowledge the current concern. Give a concrete answer and ask at most one clarifying question. Do not push a demo.",
             avoid_topics=[self.PRICING_TOPIC] if missing_fields else [],
             recommended_action="Address objections before continuing qualification.",
         )

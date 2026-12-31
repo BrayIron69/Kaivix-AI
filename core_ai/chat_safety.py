@@ -3,13 +3,14 @@ import re
 
 
 def opts_out(message):
-    text = message.casefold().replace("’", "'")
+    text = " ".join(message.casefold().replace("\u2019", "'").split())
     return bool(re.search(
         r"\b(?:(?:do not|don't|never|stop|quit|please stop) "
         r"(?:call|calling|email|emailing|contact|contacting|text|texting|messaging) (?:me|us)"
-        r"|remove me from (?:your|the) (?:mailing |email )?list"
+        r"|(?:remove (?:me|us) from|take (?:me|us) off) (?:your|the) (?:mailing |email |call )?list"
+        r"|(?:don't|do not|never) (?:follow up with|reach out to) (?:me|us)"
         r"|no more (?:calls|emails|texts)|unsubscribe me)\b"
-        r"|^\s*(?:unsubscribe|stop)[.! ]*$", text
+        r"|^(?:please )?(?:unsubscribe|stop)(?: please)?[.! ]*$", text
     ))
 
 

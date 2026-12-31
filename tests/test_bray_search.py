@@ -54,6 +54,32 @@ def test_primary_topic(kb, topic, query):
     assert kb.focused_context(query, 1) == kb.documents[topic]
 
 
+@pytest.mark.parametrize("topic,query", [
+    ("pricing", "Is there a recurring payment?"),
+    ("competitors", "We already have a live answering service. What would change?"),
+    ("case_studies", "Have you done this for another clinic?"),
+    ("integrations", "Will it work with our existing tools?"),
+    ("process", "What do you need from me to set it up?"),
+    ("objections", "That sounds pricey."),
+    ("services", "Who picks up when the office is closed?"),
+    ("faq", "Can we make changes after launch?"),
+    ("company", "Where is your business based?"),
+    ("pricing", "Can I pay once and skip the ongoing plan?"),
+    ("pricing", "Is there a setup charge on top of the subscription?"),
+    ("competitors", "How does it compare with hiring a freelancer?"),
+    ("case_studies", "Can I hear from a past customer?"),
+    ("integrations", "Can you add leads to our Pipedrive account?"),
+    ("process", "What steps do we take after we agree?"),
+    ("objections", "I am worried about giving you my email."),
+    ("services", "Do you answer calls on weekends?"),
+    ("faq", "Can we update our policies later?"),
+    ("company", "Where are you located?"),
+    ("pricing", "How much does maintenance run per year?"),
+])
+def test_topic_paraphrases(kb, topic, query):
+    assert kb.focused_context(query, 1) == kb.documents[topic]
+
+
 def test_no_filler_or_cross_business_hints(kb, monkeypatch):
     assert kb.focused_context("how are you") == ""
     assert kb.focused_context("costume") == ""

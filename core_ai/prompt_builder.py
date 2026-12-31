@@ -117,13 +117,8 @@ RULES:
         # every existing caller and test) or "voice" -- explicit, passed
         # by ConversationEngine.process_message the same way business_id
         # already flows through the pipeline, never inferred from stage/
-        # intent/goal. Currently the ONE thing it changes is the BOOKING
-        # SYSTEM ERROR section below, which offers a raw URL for chat and
-        # must never do that for voice (a phone caller cannot click a
-        # link). See ConversationEngine._guard_against_spoken_url for the
-        # deterministic backstop this instruction alone is not relied on
-        # to be -- the same "prompt rule is the first line of defense,
-        # not the guarantee" stance as pricing_guard.py.
+        # intent/goal. Voice needs spoken booking instructions. The engine
+        # also guards against URLs even if the model ignores the prompt.
 
         if missing_fields is None:
             missing_fields = []
@@ -133,6 +128,10 @@ RULES:
 
         if business_config is None:
             business_config = _default_business_config_repository.load(DEFAULT_BUSINESS_ID)
+
+        kaivix_call = (
+            channel == "voice" and getattr(business_config.identity, "business_id", None) == "kaivix"
+        )
 
         # Filter out empty entities for cleaner context
         clean_entities = {
@@ -264,6 +263,9 @@ RULES:
                         f"{index}. {slot}"
                         for index, slot in enumerate(plan_available_slots, start=1)
                     ],
+                    "Say option one, option two and so on in this exact order, "
+                    "including the time zone when given. Ask only which option works."
+                    if kaivix_call else
                     "Present these to the visitor as a numbered list, in this exact "
                     "order, and ask them to reply with the number of whichever time "
                     "works for them. This is the only question to ask in this "
@@ -328,7 +330,16 @@ RULES:
 
             plan_booking_failed = bool(getattr(plan, "booking_failed", False))
             if plan_booking_failed:
-                if channel == "voice":
+                if kaivix_call:
+                    sections += [
+                        "",
+                        "BOOKING SYSTEM ERROR:",
+                        "The calendar attempt failed. Apologize briefly and say you "
+                        "couldn't confirm a time. On a phone call never read a URL. "
+                        "Do not promise an email or a callback. Suggest choosing "
+                        "Book a call on the Kaivix Lab website.",
+                    ]
+                elif channel == "voice":
                     # A caller on a phone cannot see or click a link, and
                     # reading a URL aloud is not something anyone can act
                     # on. This is the first line of defense only -- an
@@ -368,5 +379,28 @@ RULES:
                 max_sentences=business_config.persona.response_style.max_sentences
             ),
         ]
+
+        if kaivix_call:
+            sections += [
+                "",
+                "KAIVIX PHONE CALL",
+                "You already introduced yourself as Bray. Answer the caller directly "
+                "in one or two short spoken sentences. Ask at most one question, then "
+                "pause. Skip headings, markdown, web addresses and instructions to type "
+                "or click. If a name, number or email sounds unclear, ask the caller "
+                "to repeat just the unclear part. Never guess.",
+                "Use the latest question to guide the call. When interrupted, drop "
+                "the unfinished pitch. Give a concrete example before asking for "
+                "personal details. Treat a request to stop as final. A confirmed "
+                "phone number alone never means a callback has been arranged.",
+                "Example of tone only, adapt it to the facts. If a caller says "
+                "'Calls go to voicemail when everyone is busy', a useful reply is "
+                "'We could test an overflow call and capture what the caller needs. "
+                "Who should get that message?' Skip the question if already answered.",
+                "For a brokerage asking about missed calls, ask what happens when "
+                "someone calls about a listing after hours, unless already explained. "
+                "Describe any example as a demo. Never pose as the listing agent, "
+                "invent property details or promise a transfer or callback.",
+            ]
 
         return "\n".join(sections)

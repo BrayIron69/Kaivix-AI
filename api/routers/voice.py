@@ -92,6 +92,7 @@ from fastapi.responses import StreamingResponse
 
 from api.routers import chat as chat_router
 from core_ai.business_config import BusinessConfigError
+from utils.exceptions import LLMUnavailableError
 from schemas.voice import (
     VapiChatCompletionChoice,
     VapiChatCompletionChunk,
@@ -233,6 +234,15 @@ def voice_chat_completions(business_id: str, request: VapiChatCompletionRequest)
             # cannot click a link); see conversation_engine.py's
             # _guard_against_spoken_url and _voice_booking_alternative.
             channel="voice",
+        )
+    except LLMUnavailableError:
+        if business_id != "kaivix":
+            raise
+        # Vapi needs a completion to speak. A turn can already have run
+        # a tool, so avoid retries and make no claim about its outcome.
+        response_text = (
+            "Sorry, I'm having trouble responding right now. "
+            "Please try calling back later."
         )
     except BusinessConfigError as error:
         # Same mapping api/routers/chat.py's _handle uses: an unknown or

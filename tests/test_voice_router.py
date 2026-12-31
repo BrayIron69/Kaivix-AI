@@ -100,6 +100,102 @@ def _vapi_request(
     return payload
 
 
+class TestKaivixSpokenFallback(_MultiBusinessMixin, unittest.TestCase):
+    def test_model_outage_returns_speech_only_for_kaivix(self):
+        from utils.exceptions import LLMUnavailableError
+
+        prompts = []
+
+        def unavailable(messages):
+            prompts.append(messages[0]["content"])
+            raise LLMUnavailableError("offline", "RateLimitError", 429)
+
+        self._setup_two_businesses(llm_stub=unavailable)
+        for stream in (True, False):
+            response = self.client.post(
+                "/voice/kaivix/chat/completions",
+                json=_vapi_request("How does your service work?", call_id=f"offline-{stream}", stream=stream),
+                headers=self.auth_headers(DEFAULT_BUSINESS_ID),
+            )
+            self.assertEqual(response.status_code, 200)
+            reply = (_reassemble_sse_content(response) if stream
+                     else response.json()["choices"][0]["message"]["content"])
+            self.assertIn("trouble responding", reply)
+            self.assertNotIn("RateLimitError", response.text)
+            self.assertIn("KAIVIX PHONE CALL", prompts[-1])
+            if stream:
+                self.assertTrue(response.text.rstrip().endswith("data: [DONE]"))
+
+        other = self.client.post(
+            VOICE_URL, json=_vapi_request("Do you take Delta Dental?"),
+            headers=self.auth_headers(BUSINESS_B),
+        )
+        self.assertEqual(other.status_code, 503)
+        self.assertNotIn("KAIVIX PHONE CALL", prompts[-1])
+        self.assertEqual(len(prompts), 3)
+
+
+class TestKaivixContactPreferences(_MultiBusinessMixin, unittest.TestCase):
+    def test_only_confirmed_callback_reaches_mock_zoho(self):
+        from unittest.mock import patch
+
+        self._setup_two_businesses(llm_stub=lambda messages: "No action.")
+        engine = self.service.get_engine(DEFAULT_BUSINESS_ID)
+
+        def say(text, call="callback"):
+            response = self.client.post(
+                "/voice/kaivix/chat/completions",
+                json=_vapi_request(text, call_id=call),
+                headers=self.auth_headers(DEFAULT_BUSINESS_ID),
+            )
+            self.assertEqual(response.status_code, 200)
+            return _reassemble_sse_content(response)
+
+        with patch("crm.kaivix_zoho.enabled", return_value=True), \
+                patch("crm.kaivix_zoho.capture_phone") as capture, \
+                patch("crm.kaivix_zoho.suppress") as suppress:
+            readback = say("My number is two oh two, five five five, zero one four three.")
+            self.assertIn("2 0 2, 5 5 5, 0 1 4 3", readback)
+            say("Yes.", "different-call")
+            self.assertIn("0 1 4 5", say("No, it's 202 555 0145."))
+            self.assertIn("again", say("No."))
+            self.assertIn("0 1 4 4", say("202-555-0144"))
+            self.assertFalse(engine._get_lead("callback").phone)
+            capture.assert_not_called()
+            self.assertIn("confirming", say("Yes."))
+            capture.assert_called_once()
+            payload, thread, business = capture.call_args.args
+            self.assertEqual((payload["phone"], thread, business), ("+12025550144", "callback", "kaivix"))
+            say("My callback number is 202-555-0100.", "other")
+            say("Do not call me.", "other")
+            suppress.assert_called_once_with("other", "kaivix")
+            capture.assert_called_once()
+
+    def test_correct_then_decline_in_one_call(self):
+        from unittest.mock import patch
+
+        self._setup_two_businesses(llm_stub=lambda messages: "Thanks.")
+        engine = self.service.get_engine(DEFAULT_BUSINESS_ID)
+        call = "practice-correction"
+
+        def say(text):
+            response = self.client.post(
+                "/voice/kaivix/chat/completions",
+                json=_vapi_request(text, call_id=call),
+                headers=self.auth_headers(DEFAULT_BUSINESS_ID),
+            )
+            self.assertEqual(response.status_code, 200)
+            return _reassemble_sse_content(response)
+
+        with patch.object(engine, "_sync_lead_to_crm") as sync, patch("crm.kaivix_zoho.suppress") as hold:
+            say("Do not email old@example.com, use new@example.com instead.")
+            self.assertEqual(engine._get_lead(call).email, "new@example.com")
+            self.assertIn("this call", say("Please take me off your list."))
+            hold.assert_called_once_with(call, "kaivix")
+            say("Thank you.")
+            self.assertEqual(sync.call_count, 1)
+
+
 class TestWebhookReachesTheRightConversationEngine(_MultiBusinessMixin, unittest.TestCase):
     """Item 1: a real webhook-shaped request reaches ConversationEngine
     correctly -- the right business, with the visitor's real message."""

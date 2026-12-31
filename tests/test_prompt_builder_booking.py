@@ -202,14 +202,14 @@ class TestBookingSystemErrorIsChannelAware(unittest.TestCase):
         self.assertIn("url", section)
         self.assertIn("phone call", section)
 
-    def test_voice_channel_instruction_offers_email_as_the_real_alternative(self):
+    def test_kaivix_voice_failure_does_not_promise_an_email(self):
         section = self._booking_system_error_section(self._build(channel="voice"))
 
-        self.assertIn("email", section.lower())
+        self.assertIn("Do not promise an email", section)
+        self.assertIn("Book a call", section)
+        self.assertNotIn("get it sent", section)
 
-    def test_voice_channel_with_no_booking_failure_is_unaffected(self):
-        """channel="voice" must not change anything when the BOOKING
-        SYSTEM ERROR section isn't triggered at all this turn."""
+    def test_kaivix_spoken_style_is_limited_to_voice(self):
         plan = ConversationPlan(strategy="drive_to_booking")
 
         voice_output = PromptBuilder().build(
@@ -221,8 +221,23 @@ class TestBookingSystemErrorIsChannelAware(unittest.TestCase):
             knowledge="", plan=plan, channel="chat",
         )
 
-        self.assertEqual(voice_output, chat_output)
+        common, marker, instructions = voice_output.partition("\n\nKAIVIX PHONE CALL\n")
+        self.assertTrue(marker)
+        self.assertEqual(common, chat_output)
+        self.assertIn("at most one question", instructions)
+        self.assertIn("Never pose as the listing agent", instructions)
         self.assertNotIn("BOOKING SYSTEM ERROR", voice_output)
+
+    def test_kaivix_voice_reads_available_options_in_order(self):
+        output = PromptBuilder().build(
+            stage="closing", intent="buying_signal", goal="book_demo",
+            knowledge="", channel="voice", plan=ConversationPlan(
+                strategy="drive_to_booking", available_slots=["Monday 9 AM ET", "Tuesday 3 PM ET"]
+            ),
+        )
+        self.assertLess(output.index("Monday 9 AM ET"), output.index("Tuesday 3 PM ET"))
+        self.assertIn("Say option one", output)
+        self.assertNotIn("reply with the number", output)
 
 
 class TestEngineRulesBookingHallucinationGuard(unittest.TestCase):
