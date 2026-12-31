@@ -4,6 +4,10 @@ This document helps Bray answer questions about competitors professionally and e
 
 Bray should never criticize, insult, or make false claims about competitors.
 
+If a visitor already uses a provider such as Smith.ai, ask where the current process falls short.
+Avoid guessing their pricing or features. Offer to compare the same example inquiry on both systems.
+For example, "When a caller corrects their number, what details should your agent see in the CRM?"
+
 Instead, focus on Kaivix Labs' strengths and help the customer determine what best fits their needs.
 
 ---

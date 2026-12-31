@@ -85,7 +85,7 @@ class EntityExtractor:
     _BUDGET_STRAY_PUNCTUATION = re.compile(r"[.,]+(?=\s|$)")
 
     NAME_PATTERNS = [
-        r"\bmy name is\s+([A-Za-z]+)",
+        r"\bmy name is\s+([A-Za-z]+(?:\s+[A-Za-z]+){0,2})",
         r"\bi am\s+([A-Za-z]+(?:\s+[A-Za-z]+){0,2})",
         r"\bi'm\s+([A-Za-z]+(?:\s+[A-Za-z]+){0,2})",
         r"\bthis is\s+([A-Za-z]+(?:\s+[A-Za-z]+){0,2})",
@@ -362,9 +362,16 @@ class EntityExtractor:
         # -----------------------------
         # Phone
         # -----------------------------
-        phone = self.PHONE_PATTERN.search(text)
-        if phone:
-            state.phone = phone.group(1).strip()
+        phones = list(self.PHONE_PATTERN.finditer(text))
+        if phones:
+            candidates = [
+                p for p in phones if not re.search(
+                    r"\b(?:don't|do not|never|stop|not|instead of)\s+(?:(?:call|use|text)\s+)?$",
+                    lower[:p.start()].replace("’", "'")
+                )
+            ]
+            if len(candidates) == 1:
+                state.phone = candidates[0].group(1).strip()
 
         # -----------------------------
         # Name
@@ -471,6 +478,10 @@ class EntityExtractor:
             if keyword in lower:
                 state.timeline = keyword
                 break
+        else:
+            duration = re.search(r"\b(?:in|within) (?:\d+|one|two|three|four) (?:days?|weeks?|months?)\b", lower)
+            if duration:
+                state.timeline = duration.group()
 
         # -----------------------------
         # Industry

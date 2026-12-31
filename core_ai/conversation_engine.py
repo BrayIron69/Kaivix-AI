@@ -4,6 +4,7 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from core_ai.ai_disclosure_detector import AIDisclosureDetector
+from core_ai.chat_safety import guard_claims, opts_out
 from core_ai.booking_claim_guard import (
     claims_a_booking_happened,
     states_specific_availability,
@@ -328,6 +329,23 @@ class ConversationEngine:
         """
 
         history = self._record_user_message(conversation_id, user_message)
+        if self.business_id == "kaivix" and (
+            opts_out(user_message) or any(
+                turn.get("role") == "user" and opts_out(turn.get("content") or "")
+                for turn in history
+            )
+        ):
+            response = "I understand you don't want follow-up. I'll stop collecting contact details in this chat."
+            try:
+                kaivix_zoho.suppress(conversation_id, self.business_id)
+            except Exception:
+                self.logger.error("[Zoho] Could not record opt-out. Manual review required.")
+                response += " I couldn't confirm that pending follow-up was stopped."
+            disclosure = self._maybe_disclose_ai_identity(conversation_id, user_message)
+            if disclosure:
+                response = disclosure + " " + response
+            self.memory.add_assistant_message(conversation_id, response)
+            return response
         lead = self._update_lead_profile(conversation_id, user_message)
 
         # Highest-priority gate in the pipeline, ahead of even the
@@ -541,6 +559,8 @@ class ConversationEngine:
         response = self._guard_against_garbled_email_confirmation(
             conversation_id, response, lead
         )
+        if self.business_id == "kaivix":
+            response = guard_claims(response, getattr(plan, "tool_result", None))
 
         # Deterministic backstop for the BOOKING SYSTEM ERROR prompt
         # section's channel-aware instruction (core_ai/prompt_builder.py)
@@ -790,7 +810,8 @@ class ConversationEngine:
         # reply replaced by the deflection, twice in one real test
         # conversation. Read from stored history rather than only this
         # turn's message, so it still holds several turns later.
-        visitor_stated = amounts_stated_by(self.memory.get_conversation(conversation_id))
+        history = self.memory.get_conversation(conversation_id)
+        visitor_stated = amounts_stated_by(history)
 
         unapproved = find_unapproved_figures(response, visitor_stated=visitor_stated)
         if not unapproved:
@@ -801,6 +822,15 @@ class ConversationEngine:
             f"visitor (conversation_id={conversation_id}, "
             f"business_id={self.business_id!r}): figures={unapproved}"
         )
+        question = next((m.get("content", "") for m in reversed(history)
+                         if m.get("role") == "user"), "")
+        if self.business_id == "kaivix" and re.search(
+            r"\b(?:compare|competitor|versus|vs|how (?:are you|is kaivix) different)\b",
+            question, re.I
+        ):
+            return ("I can't verify the other provider's pricing. We can demonstrate how "
+                    "Kaivix handles a missed inquiry and passes the details to your team. "
+                    "What would you want to see work better than it does today?")
         return PRICE_DEFLECTION_RESPONSE
 
     # ------------------------------------------------------------------
