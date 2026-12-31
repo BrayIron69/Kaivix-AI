@@ -1,5 +1,26 @@
 # Conversation-Quality Evals
 
+## Rehearse Bray's sales calls
+
+From the repository root, run `python evals/bray_practice.py --voice`.
+Ten fictional calls cover 26 turns. Each call has its own conversation history.
+Calendar, email and CRM delivery are disabled. No phone calls are placed.
+Use `--limit 6` to stop after the first six turns.
+
+In offline mode, review the actual fixed responses and the coaching in
+`offline_direction`. A scripted placeholder only shows that the turn reached
+the model. It gives no evidence of conversational quality.
+
+For a separate paid text rehearsal, adding `--live` prompts privately for a
+test Groq key. Compare each response with the scenario goal. Check whether
+Bray answered the question, used the caller's previous answers, and asked at
+most one relevant follow-up. Review any flags, especially unsupported actions.
+Reject a run that invents a price, booking, callback or business result, ignores
+a refusal or keeps the wrong number. A clean flag list still needs human review.
+Voice timing, pronunciation and interruption handling require an audio test.
+
+## General conversation evaluations
+
 This directory is **not** part of the automatic test suite. It is a
 manual, pre-deploy tool for Bray (or whoever is deploying) to run by hand
 before shipping a prompt, knowledge-base, or persona change.

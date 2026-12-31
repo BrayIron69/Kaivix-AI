@@ -36,6 +36,102 @@ def engine(monkeypatch, tmp_path):
         yield bot
 
 
+def test_call_control_does_not_repeat_sales_actions(engine):
+    def say(message):
+        return engine.process_message("audio", message, channel="voice")
+
+    assert "hear you" in say("Hello, can you hear me?")
+    assert "take your time" in say("Just a second.")
+    assert "AI" in say("Who am I talking to?")
+    assert "AI" in say("Are you a robot?")
+    with patch.object(engine, "_sync_lead_to_crm") as sync:
+        number = say("My number is two oh two five five five oh one four three.")
+        assert "2 0 2" in number
+        assert say("Sorry, could you repeat that?") == number
+        sync.assert_not_called()
+        confirmation = say("Yes.")
+        assert engine._get_lead("audio").phone == "+12025550143"
+        assert say("Say that again.") == confirmation
+        sync.assert_called_once()
+    engine.llm.generate.assert_not_called()
+    engine.calendar_provider.create_event.assert_not_called()
+    engine.email_provider.send_email.assert_not_called()
+
+
+def test_voice_transfer_request_is_not_permission_to_send_a_booking_email(engine):
+    engine._get_lead("handoff").email = "practice@example.com"
+    engine.email_provider.is_connected.return_value = True
+    with patch.object(engine, "_sync_lead_to_crm"):
+        reply = engine.process_message("handoff", "Can I talk to a real person?", channel="voice")
+        assert "can't transfer" in reply
+        assert "chat" not in reply and "http" not in reply
+        assert reply == engine.process_message("handoff", "Repeat that.", channel="voice")
+    engine.email_provider.send_email.assert_not_called()
+    engine.calendar_provider.create_event.assert_not_called()
+
+
+@pytest.mark.parametrize("message,coaching", [
+    ("We already have a receptionist.", "Respect the existing team"),
+    ("How much is the monthly fee?", "Separate one-time setup from recurring"),
+    ("Why not just pay once?", "updating call routing"),
+    ("Why should I switch?", "Compare one identical inquiry"),
+    ("Our office manager needs those messages.", "Use the recipient"),
+    ("Can you guarantee more sales?", "fictional inquiry"),
+    ("Our calls go to voicemail after hours.", "who should receive"),
+    ("This sounds too expensive.", "Never invent a price"),
+])
+def test_voice_coaching_is_specific_to_the_turn(engine, message, coaching):
+    engine.process_message("voice", message, channel="voice")
+    prompt = engine.llm.generate.call_args.args[0][0]["content"]
+    assert coaching in prompt
+    assert "Strategy: collect_missing_field:" not in prompt
+    engine.process_message("chat", message)
+    assert coaching not in engine.llm.generate.call_args.args[0][0]["content"]
+    engine.calendar_provider.create_event.assert_not_called()
+    engine.email_provider.send_email.assert_not_called()
+
+
+def test_voice_email_preference_survives_a_followup_question(engine):
+    engine.process_message("private", "I would rather not share my email.", channel="voice")
+    engine.process_message("private", "What does setup cost?", channel="voice")
+    prompt = engine.llm.generate.call_args.args[0][0]["content"]
+    assert "without requesting contact details" in prompt
+    assert "Separate one-time setup from recurring" in prompt
+    engine.email_provider.send_email.assert_not_called()
+
+
+def test_voice_repeat_options_then_decline_cannot_book(engine):
+    def say(message):
+        return engine.process_message("repeat", message, channel="voice")
+    choices = say("Can we book a demo?")
+    assert "Option 1" in choices
+    assert say("Could you please say that again?") == choices
+    engine.calendar_provider.get_free_busy_windows.assert_called_once()
+    assert "Thanks" in say("No thanks.")
+    say("2")
+    engine.calendar_provider.create_event.assert_not_called()
+
+
+@pytest.mark.parametrize("promise", [
+    "I'll transfer you to the owner.", "Someone will call you back today.",
+    "I\u2019m connecting you now.", "We'll have an agent call you this afternoon.",
+])
+def test_voice_does_not_promise_unavailable_handoffs(engine, promise):
+    engine.llm.generate.return_value = promise
+    reply = engine.process_message("handoff", "How does your service work?", channel="voice")
+    assert "can't arrange a callback" in reply
+    engine.email_provider.send_email.assert_not_called()
+
+
+def test_typographic_apostrophe_opt_out_wins_over_voice_capture(engine):
+    with patch("crm.kaivix_zoho.suppress") as hold, patch.object(engine, "_sync_lead_to_crm") as sync:
+        engine.process_message("stop", "Please don\u2019t call me.", channel="voice")
+        reply = engine.process_message("stop", "My number is 202 555 0104.", channel="voice")
+        assert "stop collecting" in reply
+        hold.assert_called_with("stop", "kaivix")
+        sync.assert_not_called()
+
+
 @pytest.mark.parametrize("channel", ["chat", "voice"])
 def test_objection_then_book(engine, channel):
     def say(msg):
@@ -87,6 +183,7 @@ def test_missing_calendar_and_no_spoken_url(engine):
     engine.calendar_provider.is_connected.return_value = False
     assert "calendly.com" in engine.process_message("b", "I'd like a demo.")
     assert "http" not in engine.process_message("c", "Can I book a demo?", channel="voice")
+    assert "haven't booked" in engine.process_message("c", "Is that confirmed?", channel="voice")
     engine.calendar_provider.create_event.assert_not_called()
 
 

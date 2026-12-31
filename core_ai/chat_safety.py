@@ -3,7 +3,7 @@ import re
 
 
 def opts_out(message):
-    text = " ".join(message.casefold().replace("’", "'").split())
+    text = " ".join(message.casefold().replace("\u2019", "'").split())
     return bool(re.search(
         r"\b(?:(?:do not|don't|never|stop|quit|please stop) "
         r"(?:call|calling|email|emailing|contact|contacting|text|texting|messaging) (?:me|us)"

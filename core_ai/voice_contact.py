@@ -1,6 +1,8 @@
 """Confirm a standalone US callback number using only the current call's turns."""
 import re
 
+from core_ai.voice_sales import asks_to_repeat
+
 
 _DIGITS = dict(zip("zero one two three four five six seven eight nine".split(), "0123456789"))
 _DIGITS["oh"] = "0"
@@ -51,7 +53,15 @@ def callback_turn(history: list[dict]) -> tuple[str, str] | None:
         prompt and prompt.startswith("I heard ") and len(history) >= 3
         and history[-3].get("role") == "user"
     ):
-        prior = _candidate(history[-3]["content"], bare=True)
+        # A replay must be the exact same assistant message, immediately
+        # preceded by an explicit repeat request. Never skip a topic change.
+        index = len(history) - 3
+        while (index >= 2 and asks_to_repeat(history[index]["content"])
+               and history[index - 1].get("role") == "assistant"
+               and history[index - 1].get("content") == prompt
+               and history[index - 2].get("role") == "user"):
+            index -= 2
+        prior = _candidate(history[index]["content"], bare=True)
         if prior and prompt == _readback(prior):
             answer = current.casefold().strip().rstrip(".!").replace("’", "'")
             if answer in {"yes", "yes please", "yes, that's right", "correct", "that's right"}:

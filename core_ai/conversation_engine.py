@@ -37,6 +37,7 @@ from core_ai.stages import ConversationStage
 from core_ai.unbacked_action_detector import UnbackedActionCategory, UnbackedActionDetector
 from core_ai.working_memory import WorkingMemory
 from core_ai.voice_contact import callback_turn
+from core_ai.voice_sales import NO_VOICE_TIMES, VOICE_DECLINES, call_control, coach, guard_voice_promises
 from scheduling.email_provider import EmailProvider
 from scheduling.google_calendar_provider import GoogleCalendarProvider
 from scheduling.offered_slot_store import (
@@ -345,6 +346,12 @@ class ConversationEngine:
             self.memory.add_assistant_message(conversation_id, response)
             return response
         if self.business_id == "kaivix" and channel == "voice":
+            control = call_control(user_message, history)
+            if control:
+                if self._response_contains_a_url(control):
+                    control = "Which part would you like me to explain again?"
+                self.memory.add_assistant_message(conversation_id, control)
+                return control
             callback = callback_turn(history)
             if callback is not None:
                 response, confirmed_phone = callback
@@ -363,6 +370,8 @@ class ConversationEngine:
             conversation_id, user_message
         )
         if ai_disclosure_response is not None:
+            if self.business_id == "kaivix" and channel == "voice":
+                ai_disclosure_response = "I'm Bray, the AI assistant at Kaivix Lab."
             self.memory.add_assistant_message(conversation_id, ai_disclosure_response)
             self.logger.info(
                 f"[AIDisclosure] Deterministic disclosure used "
@@ -485,6 +494,9 @@ class ConversationEngine:
             user_message=user_message,
         )
 
+        if self.business_id == "kaivix" and channel == "voice" and booking_result is None:
+            plan = coach(plan, intent, user_message, history)
+
         if booking_result is not None:
             if self.business_id == "kaivix":
                 stage = ConversationStage.CLOSING
@@ -524,7 +536,7 @@ class ConversationEngine:
                     options = [f"{i}. {slot}" for i, slot in enumerate(plan.available_slots, 1)]
                     reply = "Which demo time works for you?\n" + "\n".join(options) + "\nChoose an option by number."
             elif channel == "voice":
-                reply = "I don't have any times to offer right now. You can choose a demo time using Book a call on our website."
+                reply = NO_VOICE_TIMES
             elif link:
                 reply = f"You can choose a demo time here: {link}"
             else:
@@ -616,6 +628,8 @@ class ConversationEngine:
         )
         if self.business_id == "kaivix":
             response = guard_claims(response, getattr(plan, "tool_result", None))
+            if channel == "voice":
+                response = guard_voice_promises(response)
 
         # Deterministic backstop for the BOOKING SYSTEM ERROR prompt
         # section's channel-aware instruction (core_ai/prompt_builder.py)
@@ -1321,6 +1335,8 @@ class ConversationEngine:
 
         prefix = self._UNBACKED_ACTION_TEMPLATES[category]
         if channel == "voice":
+            if self.business_id == "kaivix" and category in VOICE_DECLINES:
+                return VOICE_DECLINES[category]
             return f"{prefix}. {self._voice_booking_alternative(conversation_id, lead)}"
 
         booking_link = self.business_config.persona.booking_link or ""

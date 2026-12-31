@@ -389,6 +389,14 @@ RULES:
                 "pause. Skip headings, markdown, web addresses and instructions to type "
                 "or click. If a name, number or email sounds unclear, ask the caller "
                 "to repeat just the unclear part. Never guess.",
+                "Use the latest question to guide the call. When interrupted, drop "
+                "the unfinished pitch. Give a concrete example before asking for "
+                "personal details. Treat a request to stop as final. A confirmed "
+                "phone number alone never means a callback has been arranged.",
+                "Example of tone only, adapt it to the facts. If a caller says "
+                "'Calls go to voicemail when everyone is busy', a useful reply is "
+                "'We could test an overflow call and capture what the caller needs. "
+                "Who should get that message?' Skip the question if already answered.",
                 "For a brokerage asking about missed calls, ask what happens when "
                 "someone calls about a listing after hours, unless already explained. "
                 "Describe any example as a demo. Never pose as the listing agent, "
