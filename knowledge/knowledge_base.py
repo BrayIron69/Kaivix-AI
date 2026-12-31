@@ -6,16 +6,26 @@ import re
 # Business-specific document hints. Match whole words so "costume" never
 # triggers a price quote. Keep alternate business namespaces independent.
 TOPICS = {
-    "pricing": r"price|prices|pricing|costs?|how much|fees?|retainer|subscription|quote|monthly|rates?|charge",
+    "pricing": (r"price|prices|pricing|costs?|how much|fees?|retainer|subscriptions?|quote|monthly|rates?|charge"
+                r"|recurring|pay (?:once|up front|upfront|per|every)|payments?|billing|invoices?|ongoing plan"),
     "competitors": r"compare|versus|vs|competitors?|different|smith\.ai|podium|fiverr|upwork|alternative",
-    "case_studies": r"case stud(?:y|ies)|examples?|proof|portfolio|results|previous work|built before|references|past clients",
-    "integrations": r"integrat\w*|connect\w*|sync|zoho|crm|salesforce|hubspot|whatsapp|calendar|pipedrive|zapier",
-    "process": r"onboard\w*|process|after (?:we|i) (?:sign|agree)|project stages|implementation|training|train|steps|rollout",
-    "objections": r"too expensive|already (?:have|use)|not interested|think about|sales trap|can't afford|reluctant|hesitant",
-    "services": r"voice|missed calls?|after hours|qualify|qualification|automate|automation|receptionist|services|chatbots?|support tickets",
-    "faq": r"how long|timeline|owns?|ownership|support after|after deployment|updated later|custom solutions|outside|started",
-    "company": r"who are you|about kaivix|about your company|your team|where are you|who is kaivix",
+    "case_studies": (r"case stud(?:y|ies)|examples?|proof|portfolio|results|previous work|built before|references|past clients"
+                     r"|testimonials?|track record|(?:past|previous|former) (?:clients?|customers?)"
+                     r"|(?:done|built|worked|helped) .{0,35}(?:before|another|other|similar)"),
+    "integrations": (r"integrat\w*|connect\w*|sync|zoho|crm|salesforce|hubspot|whatsapp|calendar|pipedrive|zapier"
+                     r"|compatible|(?:existing|current) (?:tools|software|systems?|stack)|work with (?:our|my) (?:tools|software)"),
+    "process": (r"onboard\w*|process|after (?:we|i) (?:sign|agree)|project stages|implementation|training|train|steps|rollout"
+                r"|need from (?:me|us)|set (?:it|this) up|getting (?:it|this) running"),
+    "objections": (r"expensive|pricey|pricy|over budget|too (?:steep|much money)|already (?:have|use)|not interested"
+                   r"|think about|sales trap|can't afford|reluctant|hesitant"
+                   r"|(?:worried|concerned|uncomfortable|don't want).{0,38}(?:email|phone|number|contact details)"),
+    "services": (r"voice|missed calls?|after hours|qualify|qualification|automate|automation|receptionist|services|chatbots?|support tickets"
+                 r"|(?:office|business|shop) is closed|(?:answer|take|handle|miss) (?:our |my |incoming )?calls?|unanswered|overnight"),
+    "faq": (r"how long|timeline|owns?|ownership|support after|after deployment|updated later|custom solutions|outside|started"
+            r"|after (?:launch|go live|we go live)|(?:change|update|modify|expand).{0,25}later"),
+    "company": r"who are you|about kaivix|about your company|your team|where are you|who is kaivix|where .{0,35}(?:based|located)",
 }
+COMPARISON = re.compile(r"\b(?:what (?:would |will )?change|switch|replace|better than)\b")
 STOP_WORDS = frozenset("the for how are you your about does with and that this what can have our would could tell from any".split())
 
 
@@ -67,9 +77,10 @@ class KnowledgeBase:
         for name, content in self.documents.items():
             pattern = TOPICS.get(name)
             hint = bool(pattern and re.search(r"\b(?:" + pattern + r")\b", text))
+            switching = name == "competitors" and "already" in words and bool(COMPARISON.search(text))
             overlap = len(words & self._terms[name])
-            if hint or overlap:
-                ranked.append((hint, overlap, name, content))
+            if switching or hint or overlap:
+                ranked.append((2 if switching else int(hint), overlap, name, content))
         ranked.sort(reverse=True)
         return "\n\n".join(content for hint, score, name, content in ranked[:max_documents]
                            if hint or not ranked[0][0] or score >= 2)
