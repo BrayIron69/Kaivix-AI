@@ -20,6 +20,8 @@ from core_ai.decision_engine import DecisionEngine
 from core_ai.em_dash_filter import strip_em_dashes
 from core_ai.entity_extractor import EntityExtractor
 from core_ai.goal_engine import GoalEngine
+from core_ai.intents import Intent
+from core_ai.sales_turn import sales_intent
 from core_ai.lead_intelligence_engine import LeadIntelligenceEngine
 from core_ai.memory_manager import MemoryManager
 from core_ai.planning_engine import PlanningEngine
@@ -94,14 +96,8 @@ class ConversationEngine:
     # stage. "pricing" was no better: a qualified buyer asking what it
     # costs is the strongest buying signal there is, not a complaint.
     #
-    # Genuine objection handling is untouched. PlanningEngine's branch
-    # is `objections or stage == OBJECTION_HANDLING or intent ==
-    # OBJECTION`, so both a recorded objection and the objection intent
-    # still route there; only the two intents that were never
-    # objections stopped doing so. An unqualified visitor asking about
-    # price also keeps its protection, from a better place:
-    # _plan_qualification already withholds pricing UNLESS the visitor
-    # is the one who raised it.
+    # For Kaivix, past objections remain context without overriding
+    # a current request to schedule a demo.
     _OBJECTION_HANDLING_INTENTS = {"objection"}
     _CLOSING_INTENTS = {"meeting_request", "buying_signal"}
 
@@ -398,6 +394,9 @@ class ConversationEngine:
             return unbacked_action_response
 
         intent = self.decision_engine.detect_intent(user_message)
+        if self.business_id == "kaivix":
+            previous = next((m["content"] for m in reversed(history) if m["role"] == "assistant"), "")
+            intent = sales_intent(user_message, previous, intent)
 
         # Computed once per turn and reused by stage detection, the
         # planner, and the prompt builder below — no duplicate
@@ -405,7 +404,17 @@ class ConversationEngine:
         qualification = self._assess_qualification(lead)
 
         stage = self._detect_stage(history, intent, qualification["progress"])
+        if self.business_id == "kaivix":
+            stage = {
+                Intent.MEETING_REQUEST: ConversationStage.CLOSING,
+                Intent.GOODBYE: ConversationStage.FOLLOW_UP,
+                Intent.OBJECTION: ConversationStage.OBJECTION_HANDLING,
+                Intent.PRODUCT_QUESTION: ConversationStage.PRESENTATION,
+                Intent.BUYING_SIGNAL: ConversationStage.PRESENTATION,
+            }.get(intent, stage)
         goal = self.goal_engine.determine_goal(stage=stage, intent=intent, lead=lead)
+        if self.business_id == "kaivix" and intent == Intent.PRODUCT_QUESTION:
+            goal = intent
 
         # Refreshed once per turn, after qualification/goal are known and
         # before planning, so PlanningEngine can consume it. Delegated to
@@ -428,9 +437,19 @@ class ConversationEngine:
         # nothing to resolve this turn (no offered slots, or no clear
         # match), in which case working_memory.offered_slots is left
         # untouched so a later turn can still match it.
-        booking_result = self._maybe_resolve_booking(
-            conversation_id, user_message, lead, working_memory
-        )
+        if self.business_id == "kaivix" and intent == Intent.GOODBYE:
+            self._clear_offered_slots(conversation_id, working_memory)
+            if re.fullmatch(r"(?:no(?:,? thanks| thank you)?|(?:(?:i'm|i am|we're|we are) )?"
+                            r"not interested|maybe later|not now|bye|goodbye)[.! ]*",
+                            user_message.strip().replace("’", "'"), re.I):
+                reply = "Understood. Thanks for your time."
+                self.memory.add_assistant_message(conversation_id, reply)
+                return reply
+            booking_result = None
+        else:
+            booking_result = self._maybe_resolve_booking(
+                conversation_id, user_message, lead, working_memory
+            )
 
         # Refreshed only every `_summary_refresh_interval_turns` turns
         # (not every turn like working_memory above). The result is
@@ -458,6 +477,14 @@ class ConversationEngine:
         )
 
         if booking_result is not None:
+            if self.business_id == "kaivix":
+                stage = ConversationStage.CLOSING
+                goal = Intent.MEETING_REQUEST
+                plan = ConversationPlan(
+                    goal=Intent.MEETING_REQUEST.value,
+                    strategy="report_booking_result",
+                    next_question="Report the calendar result only. Do not ask for another meeting or more details.",
+                )
             # A booking was just confirmed or failed this turn --
             # PlanningEngine itself never sets these fields (it performs
             # no I/O; see its docstring). Skip _maybe_attach_availability
@@ -478,6 +505,24 @@ class ConversationEngine:
             # produced, not inside PlanningEngine.
             plan = self._maybe_attach_availability(conversation_id, plan, working_memory)
 
+        if self.business_id == "kaivix" and intent == Intent.MEETING_REQUEST and not booking_result:
+            link = self.business_config.persona.booking_link
+            if plan.available_slots:
+                if channel == "voice":
+                    choices = ". ".join(f"Option {i}, {slot}" for i, slot in enumerate(plan.available_slots, 1))
+                    reply = f"{choices}. Which option works for you?"
+                else:
+                    options = [f"{i}. {slot}" for i, slot in enumerate(plan.available_slots, 1)]
+                    reply = "Which demo time works for you?\n" + "\n".join(options) + "\nChoose an option by number."
+            elif channel == "voice":
+                reply = "I don't have any times to offer right now. You can choose a demo time using Book a call on our website."
+            elif link:
+                reply = f"You can choose a demo time here: {link}"
+            else:
+                reply = "I can't check demo times right now. What would you like the demo to cover?"
+            self.memory.add_assistant_message(conversation_id, reply)
+            return reply
+
         # Executes whatever tool PlanningEngine deterministically asked
         # for this turn (it records the request; it performs no I/O --
         # same split as availability/booking above). The ToolResult goes
@@ -494,7 +539,7 @@ class ConversationEngine:
             intent=intent.value,
             goal=goal.value,
             knowledge=knowledge,
-            missing_fields=qualification["missing"],
+            missing_fields=self._prompt_fields(qualification["missing"], plan, booking_result),
             extracted_entities=lead.to_dict(),
             plan=plan,
             working_memory=working_memory,
@@ -593,6 +638,13 @@ class ConversationEngine:
         )
 
         return response
+
+    def _prompt_fields(self, missing, plan, booking_result):
+        if self.business_id != "kaivix":
+            return missing
+        if booking_result or not plan.strategy.startswith("collect_missing_field:"):
+            return []
+        return [field for field in missing if plan.strategy == f"collect_missing_field:{field}"]
 
     # ------------------------------------------------------------------
     # Lead state
@@ -1705,6 +1757,15 @@ class ConversationEngine:
             matched_index = match_offered_slot(user_message, offered_slots)
             if matched_index is None:
                 return None
+
+            # An old menu may still be in storage after a change of topic.
+            # A reply of "2" to a question about team size is not a booking.
+            previous = working_memory.last_assistant_message
+            if self.business_id == "kaivix" and previous:
+                positions = [previous.find(slot) for slot in offered_slots]
+                if min(positions) < 0 or positions != sorted(set(positions)):
+                    self._clear_offered_slots(conversation_id, working_memory)
+                    return None
 
             matched_slot_text = offered_slots[matched_index]
             window = deserialize_window(stored[matched_index])
