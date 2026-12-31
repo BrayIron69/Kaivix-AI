@@ -1777,6 +1777,8 @@ class ConversationEngine:
     def _gather_knowledge(self, conversation_id: str, user_message: str) -> str:
         """Retrieve relevant company knowledge for the current message."""
         try:
+            if self.business_id == "kaivix":
+                return self.knowledge.focused_context(user_message)
             return self.knowledge.get_relevant_context(user_message)
         except Exception as error:
             self.logger.error(
