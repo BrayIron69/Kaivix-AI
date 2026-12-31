@@ -335,7 +335,8 @@ class ConversationEngine:
                 for turn in history
             )
         ):
-            response = "I understand you don't want follow-up. I'll stop collecting contact details in this chat."
+            medium = "call" if channel == "voice" else "chat"
+            response = f"I understand you don't want follow-up. I'll stop collecting contact details in this {medium}."
             try:
                 kaivix_zoho.suppress(conversation_id, self.business_id)
             except Exception:

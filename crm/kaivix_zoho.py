@@ -67,6 +67,32 @@ def suppress(conversation_id, business_id):
         LOG.warning("Kaivix Zoho delivery %s needs manual opt-out review", row["id"])
 
 
+def website_contact(cur, email, name, *, new, declined):
+    """Only hold the matching form delivery. A public form cannot modify chat leads."""
+    if not enabled("kaivix"):
+        return
+    address = email.casefold()
+    thread = _key("website-inquiry:" + address)
+    email_key = _key(address)
+    if declined:
+        # A typed email alone is not proof of identity. Flag for review,
+        # never delete contacts or claim a completed CRM unsubscribe.
+        cur.execute("""
+            UPDATE kaivix_zoho_delivery SET state='review_opt_out'
+            WHERE thread_key=%s AND email_key=%s AND state IN ('pending','sending','sent','review')
+        """, (thread, email_key))
+        return
+    if new:
+        data = fields({"email": email, "name": name})
+        if "Email" not in data:
+            raise ValueError("Unsupported contact address")
+        data["Description"] = "Kaivix website inquiry. Check the dashboard notes before follow-up."
+        cur.execute("""
+            INSERT INTO kaivix_zoho_delivery (thread_key, email_key, payload)
+            VALUES (%s, %s, %s::jsonb) ON CONFLICT DO NOTHING
+        """, (thread, email_key, json.dumps(data)))
+
+
 def enqueue(cur, lead, business_id, *, new):
     """Enqueue alongside a new insert, or enrich a still-pending conversation."""
     if not enabled(business_id):

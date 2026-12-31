@@ -100,6 +100,32 @@ def _vapi_request(
     return payload
 
 
+class TestKaivixContactPreferences(_MultiBusinessMixin, unittest.TestCase):
+    def test_correct_then_decline_in_one_call(self):
+        from unittest.mock import patch
+
+        self._setup_two_businesses(llm_stub=lambda messages: "Thanks.")
+        engine = self.service.get_engine(DEFAULT_BUSINESS_ID)
+        call = "practice-correction"
+
+        def say(text):
+            response = self.client.post(
+                "/voice/kaivix/chat/completions",
+                json=_vapi_request(text, call_id=call),
+                headers=self.auth_headers(DEFAULT_BUSINESS_ID),
+            )
+            self.assertEqual(response.status_code, 200)
+            return _reassemble_sse_content(response)
+
+        with patch.object(engine, "_sync_lead_to_crm") as sync, patch("crm.kaivix_zoho.suppress") as hold:
+            say("Do not email old@example.com, use new@example.com instead.")
+            self.assertEqual(engine._get_lead(call).email, "new@example.com")
+            self.assertIn("this call", say("Please take me off your list."))
+            hold.assert_called_once_with(call, "kaivix")
+            say("Thank you.")
+            self.assertEqual(sync.call_count, 1)
+
+
 class TestWebhookReachesTheRightConversationEngine(_MultiBusinessMixin, unittest.TestCase):
     """Item 1: a real webhook-shaped request reaches ConversationEngine
     correctly -- the right business, with the visitor's real message."""

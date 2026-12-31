@@ -355,9 +355,16 @@ class EntityExtractor:
         # -----------------------------
         # Email
         # -----------------------------
-        email = self.EMAIL_PATTERN.search(text)
-        if email:
-            state.email = email.group(0)
+        emails = list(self.EMAIL_PATTERN.finditer(text))
+        accepted = [
+            match.group() for match in emails
+            if not re.search(
+                r"\b(?:don't|do not|never|not|instead of)\s+(?:(?:email|use|contact|send to)\s+)?$",
+                text[:match.start()].casefold().replace("’", "'"),
+            )
+        ]
+        if len(set(accepted)) == 1:
+            state.email = accepted[0]
 
         # -----------------------------
         # Phone

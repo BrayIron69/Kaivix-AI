@@ -15,9 +15,12 @@ from crm import kaivix_zoho as z
 @pytest.mark.parametrize("message", [
     "Do not call me or contact me again. My number is 202-555-0108.",
     "Actually don’t email me. Remove me from your list.",
-    "Stop contacting us", "Unsubscribe", "STOP",
+    "Stop contacting us", "Unsubscribe", "STOP", "Please unsubscribe!",
+    "Please take me off your list.", "Do not   contact me again.",
+    "Don't follow up with us", "Never reach out to me.",
 ])
-def test_opt_out(message):
+@pytest.mark.parametrize("channel", ["voice", "chat"])
+def test_opt_out(message, channel):
     assert opts_out(message)
     engine = Mock(business_id="kaivix")
     engine._maybe_disclose_ai_identity.return_value = None
@@ -25,7 +28,7 @@ def test_opt_out(message):
     from unittest.mock import patch
     with patch.object(z, "suppress") as suppress:
         for text in (message, "Thanks"):
-            ConversationEngine.process_message(engine, "thread", text)
+            ConversationEngine.process_message(engine, "thread", text, channel=channel)
         assert suppress.call_count == 2
         suppress.assert_called_with("thread", "kaivix")
     engine._update_lead_profile.assert_not_called()
@@ -34,6 +37,10 @@ def test_opt_out(message):
 
 def test_contact_details():
     extract = EntityExtractor().extract
+    assert extract("Do not email old@example.com, use new@example.com instead.").email == "new@example.com"
+    assert extract("Use new@example.com instead of old@example.com.").email == "new@example.com"
+    assert not extract("Don't use wrong@example.com.").email
+    assert not extract("first@example.com or second@example.com").email
     text = "Don’t call 202-555-0104, use 202-555-0105 instead."
     assert not opts_out(text)
     assert extract(text).phone == "202-555-0105"

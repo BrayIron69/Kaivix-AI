@@ -21,6 +21,26 @@ This integration is off by default. The running service must have its own Zoho a
 
 Authentication and rate-limit responses to a create get at most three attempts. Ambiguous network failures, duplicates, unexpected responses and interrupted sends go to review. Check Zoho first before any manual retry. Do not blindly replay the queue. Clear reviewed personal data after resolving it under the business's retention policy. Sent payloads are cleared automatically. For rollback disable KAIVIX_ZOHO_ENABLED and keep PostgreSQL connected. Pending entries remain until the worker is enabled again.
 
+## Website and voice checks before launch
+
+Deploy the backend before switching the homepage form. Use synthetic contacts in staging.
+The website stores the visitor's message in dashboard notes. Zoho receives the contact
+fields and a reminder to check the notes. A 202 response confirms local acceptance only.
+
+1. Submit a new form inquiry. Repeat it and verify one pending delivery and one note.
+2. Before dispatch, submit “Take me off your list” with the same address. Verify that
+   the matching form entry moves to `review_opt_out` and stays there on a retry.
+3. Check `review_opt_out` manually before any outreach. A public form does not establish
+   identity. The hold applies only to the matching form delivery. It cannot recall
+   an in-flight request or change an existing Zoho record. Review other channels separately.
+4. In a test voice session, say “Do not email old@example.com, use new@example.com instead.”
+   Check the transcript and extracted address. Say “Take me off your list” and confirm
+   that the next turn creates no new delivery. Record any transcription mistakes separately.
+
+Set `KAIVIX_TEST_PG_DSN` only to a disposable loopback PostgreSQL database. Run
+`python -m pytest tests/test_website_inquiries.py tests/test_kaivix_zoho.py` to include
+the temporary-table checks. Leave production credentials out of the test environment.
+
 ## API references
 
 - [Organization identity](https://www.zoho.com/crm/developer/docs/api/v8/get-org-data.html)

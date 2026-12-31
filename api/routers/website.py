@@ -51,9 +51,9 @@ def _save(inquiry):
             )
             ON CONFLICT (business_id, email) DO NOTHING
         """, (inquiry.name, email, note, email))
-        if cur.rowcount == 1:
-            if not opts_out(inquiry.message):
-                zoho.enqueue(cur, {"email": email, "name": inquiry.name}, "kaivix", new=True)
+        new = cur.rowcount == 1
+        zoho.website_contact(cur, email, inquiry.name, new=new, declined=opts_out(inquiry.message))
+        if new:
             return
         # Keep incoming text separate from trusted lead fields. A retry of
         # the last message must not create another note or another CRM lead.

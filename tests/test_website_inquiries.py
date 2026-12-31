@@ -1,5 +1,6 @@
 """Exercise the website transaction with synthetic data and no external services."""
 import json
+import os
 import sqlite3
 
 import pytest
@@ -32,7 +33,8 @@ def site(monkeypatch):
     db.executescript("""
         CREATE TABLE leads (id INTEGER PRIMARY KEY, business_id TEXT, email TEXT,
                             name TEXT, notes TEXT, UNIQUE(business_id,email));
-        CREATE TABLE kaivix_zoho_delivery (thread_key TEXT UNIQUE, email_key TEXT UNIQUE, payload TEXT);
+        CREATE TABLE kaivix_zoho_delivery (thread_key TEXT UNIQUE, email_key TEXT UNIQUE,
+            payload TEXT, state TEXT DEFAULT 'pending');
     """)
     monkeypatch.setenv("KAIVIX_ZOHO_ENABLED", "1")
     monkeypatch.setattr(website.postgres, "is_configured", lambda: True)
@@ -79,6 +81,53 @@ def test_failure_rolls_back(site, monkeypatch):
     assert db.execute("SELECT count(*) FROM leads").fetchone()[0] == 0
     monkeypatch.setenv("KAIVIX_ZOHO_ENABLED", "0")
     assert send(client).status_code == 503
+
+
+@pytest.mark.parametrize("state", ["pending", "sending", "sent", "review"])
+def test_repeat_opt_out_holds_only_matching_form_delivery(site, state):
+    client, db = site
+    assert send(client, message="Show me a demo").status_code == 202
+    db.execute("UPDATE kaivix_zoho_delivery SET state=?", (state,))
+    assert send(client, email="other@example.com").status_code == 202
+    for msg in ("Take me off your list", "Take me off your list", "Thanks"):
+        assert send(client, email="TEST@example.com", message=msg).status_code == 202
+    rows = dict(db.execute("SELECT email_key, state FROM kaivix_zoho_delivery"))
+    assert rows == {website.zoho._key("test@example.com"): "review_opt_out",
+                    website.zoho._key("other@example.com"): "pending"}
+
+
+def test_public_form_cannot_suppress_chat(site):
+    client, db = site
+    db.execute("INSERT INTO kaivix_zoho_delivery(thread_key,email_key) VALUES (?,?)",
+               ("chat", website.zoho._key("test@example.com")))
+    assert send(client, message="Don't contact me").status_code == 202
+    assert db.execute("SELECT state FROM kaivix_zoho_delivery").fetchone()[0] == "pending"
+
+
+@pytest.mark.skipif(not os.getenv("KAIVIX_TEST_PG_DSN"), reason="needs local disposable Postgres")
+def test_form_delivery_postgres(monkeypatch):
+    from contextlib import nullcontext
+    import psycopg
+    from psycopg.rows import dict_row
+
+    dsn = os.environ["KAIVIX_TEST_PG_DSN"]
+    params = psycopg.conninfo.conninfo_to_dict(dsn)
+    if params.get("host") not in {"127.0.0.1", "::1"} or "hostaddr" in params or "service" in params:
+        pytest.fail("Use a local disposable database")
+    monkeypatch.setenv("KAIVIX_ZOHO_ENABLED", "1")
+    with psycopg.connect(dsn, row_factory=dict_row) as conn:
+        conn.execute("SET LOCAL search_path TO pg_temp")
+        conn.execute("""CREATE TEMP TABLE leads (id serial PRIMARY KEY, business_id text,
+                      name text, email text, notes text, UNIQUE(business_id, email))""")
+        conn.execute("""CREATE TEMP TABLE kaivix_zoho_delivery (
+                      thread_key text UNIQUE, email_key text UNIQUE, payload jsonb,
+                      state text DEFAULT 'pending')""")
+        monkeypatch.setattr(website.postgres, "get_connection", lambda: nullcontext(conn))
+        for message in ("Show me a demo", "Please take me off your list", "Thanks"):
+            website._save(website.Inquiry(email="test@example.com", message=message))
+        assert conn.execute("SELECT state FROM kaivix_zoho_delivery").fetchall() == [
+            {"state": "review_opt_out"}]
+        assert conn.execute("SELECT count(*) AS n FROM leads").fetchone()["n"] == 1
 
 
 def test_validate_and_throttle(site):
