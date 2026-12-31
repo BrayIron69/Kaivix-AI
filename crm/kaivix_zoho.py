@@ -49,6 +49,24 @@ def _key(value):
     return hashlib.sha256(value.encode()).hexdigest() if value else None
 
 
+def suppress(conversation_id, business_id):
+    """Block pending and future creates for this thread, even across restarts."""
+    thread = _key(_clean(conversation_id))
+    if not enabled(business_id) or not thread:
+        return
+    with postgres.get_connection() as conn:
+        row = conn.execute("""
+            INSERT INTO kaivix_zoho_delivery (thread_key, state, payload)
+            VALUES (%s, 'suppressed', NULL)
+            ON CONFLICT (thread_key) DO UPDATE SET payload = NULL,
+                state = CASE WHEN kaivix_zoho_delivery.state IN ('pending', 'suppressed')
+                             THEN 'suppressed' ELSE 'review_opt_out' END
+            RETURNING id, state
+        """, (thread,)).fetchone()
+    if row["state"] == "review_opt_out":
+        LOG.warning("Kaivix Zoho delivery %s needs manual opt-out review", row["id"])
+
+
 def enqueue(cur, lead, business_id, *, new):
     """Enqueue alongside a new insert, or enrich a still-pending conversation."""
     if not enabled(business_id):
@@ -72,12 +90,17 @@ def enqueue(cur, lead, business_id, *, new):
         cur.execute("""
             UPDATE kaivix_zoho_delivery AS d
             SET payload = payload || %s::jsonb,
-                email_key = coalesce(email_key, %s::text)
+                email_key = coalesce(%s::text, email_key)
             WHERE thread_key = %s AND state = 'pending'
-              AND (email_key IS NULL OR email_key = %s)
               AND NOT EXISTS (SELECT 1 FROM kaivix_zoho_delivery AS prior
                               WHERE prior.email_key = %s AND prior.id <> d.id)
-        """, (json.dumps(updates), email, thread, email, email))
+        """, (json.dumps(updates), email, thread, email))
+        if email and cur.rowcount == 0:
+            # A conflicting address must not leave an obsolete address deliverable.
+            cur.execute("""
+                UPDATE kaivix_zoho_delivery SET state='review', payload=NULL
+                WHERE thread_key=%s AND state='pending' AND email_key IS DISTINCT FROM %s
+            """, (thread, email))
 
 
 def capture_phone(lead, conversation_id, business_id):

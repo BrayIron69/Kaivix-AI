@@ -2,6 +2,26 @@ from pathlib import Path
 from typing import Optional
 import re
 
+
+# Business-specific document hints. Match whole words so "costume" never
+# triggers a price quote. Keep alternate business namespaces independent.
+TOPICS = {
+    "pricing": r"price|prices|pricing|costs?|how much|fees?|retainer|subscription|quote|monthly|rates?|charge",
+    "competitors": r"compare|versus|vs|competitors?|different|smith\.ai|podium|fiverr|upwork|alternative",
+    "case_studies": r"case stud(?:y|ies)|examples?|proof|portfolio|results|previous work|built before|references|past clients",
+    "integrations": r"integrat\w*|connect\w*|sync|zoho|crm|salesforce|hubspot|whatsapp|calendar|pipedrive|zapier",
+    "process": r"onboard\w*|process|after (?:we|i) (?:sign|agree)|project stages|implementation|training|train|steps|rollout",
+    "objections": r"too expensive|already (?:have|use)|not interested|think about|sales trap|can't afford|reluctant|hesitant",
+    "services": r"voice|missed calls?|after hours|qualify|qualification|automate|automation|receptionist|services|chatbots?|support tickets",
+    "faq": r"how long|timeline|owns?|ownership|support after|after deployment|updated later|custom solutions|outside|started",
+    "company": r"who are you|about kaivix|about your company|your team|where are you|who is kaivix",
+}
+STOP_WORDS = frozenset("the for how are you your about does with and that this what can have our would could tell from any".split())
+
+
+def terms(text):
+    return {word for word in re.findall(r"\w+", text.casefold()) if len(word) > 2} - STOP_WORDS
+
 from core_ai.business_config import (
     BusinessConfig,
     BusinessConfigRepository,
@@ -35,6 +55,24 @@ class KnowledgeBase:
         self.business_config = business_config
         self.documents = {}
         self._load_documents()
+        self._terms = {name: terms(content) for name, content in self.documents.items()}
+
+    def focused_context(self, query, max_documents=2):
+        """Prefer a directly relevant Kaivix policy over broad word overlap."""
+        if self.business_config.knowledge.namespace != "kaivix":
+            return self.get_relevant_context(query, max_documents)
+        text = " ".join(query.casefold().replace("’", "'").replace("-", " ").split())
+        words = terms(text)
+        ranked = []
+        for name, content in self.documents.items():
+            pattern = TOPICS.get(name)
+            hint = bool(pattern and re.search(r"\b(?:" + pattern + r")\b", text))
+            overlap = len(words & self._terms[name])
+            if hint or overlap:
+                ranked.append((hint, overlap, name, content))
+        ranked.sort(reverse=True)
+        return "\n\n".join(content for hint, score, name, content in ranked[:max_documents]
+                           if hint or not ranked[0][0] or score >= 2)
 
     def _load_documents(self):
         knowledge_dir = Path(__file__).parent / self.business_config.knowledge.namespace
