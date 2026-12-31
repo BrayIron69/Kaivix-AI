@@ -36,6 +36,7 @@ from core_ai.qualification_engine import QualificationEngine
 from core_ai.stages import ConversationStage
 from core_ai.unbacked_action_detector import UnbackedActionCategory, UnbackedActionDetector
 from core_ai.working_memory import WorkingMemory
+from core_ai.voice_contact import callback_turn
 from scheduling.email_provider import EmailProvider
 from scheduling.google_calendar_provider import GoogleCalendarProvider
 from scheduling.offered_slot_store import (
@@ -343,6 +344,14 @@ class ConversationEngine:
                 response = disclosure + " " + response
             self.memory.add_assistant_message(conversation_id, response)
             return response
+        if self.business_id == "kaivix" and channel == "voice":
+            callback = callback_turn(history)
+            if callback is not None:
+                response, confirmed_phone = callback
+                if confirmed_phone:
+                    self._update_lead_profile(conversation_id, confirmed_phone)
+                self.memory.add_assistant_message(conversation_id, response)
+                return response
         lead = self._update_lead_profile(conversation_id, user_message)
 
         # Highest-priority gate in the pipeline, ahead of even the
