@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Juniper Row · A buyer inquiry with Maya</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f3ed;color:#143e34;font:16px/1.48 'Segoe UI',Arial,sans-serif}
+main{max-width:1050px;margin:auto;padding:24px}nav,.row,.top,.tools{display:flex;align-items:center;justify-content:space-between;gap:10px}
+nav{padding-bottom:19px;border-bottom:1px solid #ccd5cb}.brand{font-weight:700;letter-spacing:3px}.label,dt{font:700 11px/1.5 'Segoe UI',sans-serif;letter-spacing:1.55px;text-transform:uppercase}
+button{font-family:inherit;font-size:15px;font-weight:600;line-height:1.4;color:inherit;cursor:pointer;border-radius:11px;background:transparent;border:1px solid #b3c5b9;padding:12px 16px;transition:background .15s}
+button:hover{background:#e0eadf}button:focus-visible{outline:3px solid #c88940;outline-offset:3px}
+h1,h2,p,dl,dd{margin:0}h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.1}
+h1{font-size:clamp(34px,4.7vw,54px);letter-spacing:-1.6px;margin:27px 0 9px}h2{font-size:27px}
+.hint{color:#49665e;font-size:15px}.grid{display:grid;grid-template-columns:1.4fr 1fr;gap:20px;margin-top:23px}
+section,aside{border:1px solid #d4ded4;border-radius:22px;background:#fff;overflow:hidden}
+section{padding:23px;display:flex;flex-direction:column}.avatar{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:#124f42;color:#ccf3cc;font:24px Georgia}
+#stage{color:#516f62;letter-spacing:1px}.top{border-bottom:1px solid #e1e9e2;padding-bottom:20px}
+#dialog{height:260px;overflow:auto;padding:18px 3px 9px;scrollbar-width:thin}
+.line{background:#edf2ec;max-width:92%;padding:14px 16px;border-radius:16px 16px 16px 3px;margin:0 0 14px;overflow-wrap:anywhere}
+.you{color:white;background:#195747;margin-left:auto;width:fit-content;border-radius:16px 16px 3px 16px}
+#choices{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#choices button{font-weight:600;text-align:left}#choices button:first-child,.primary{background:#155746;color:white;border-color:#155746}
+#choices button:first-child:hover,.primary:hover{background:#0e3b30}.bottom{margin-top:auto;padding-top:17px;border-top:1px solid #e1e9e2}
+aside{background:#103e35;color:#faf8ed;border-color:#103e35}.scene{display:block;width:100%;height:114px}
+.pad{padding:21px 24px}.badge{color:#ccedcf;background:#245447;border-radius:20px;font-size:12px;padding:6px 11px;font-weight:600}
+aside h2{font-size:28px;margin:13px 0 14px}dl div{display:grid;grid-template-columns:36% 1fr;gap:7px;padding:10px 0;border-top:1px solid #366055}
+dt{color:#bbd0c5;font-size:10px;letter-spacing:1px;padding-top:4px}dd{font-size:15px;overflow-wrap:anywhere}
+#note{color:#cee3d6;font-size:13px;margin:13px 0 0}.complete .badge{background:#cbf3be;color:#154232}
+footer{display:flex;justify-content:space-between;gap:20px;margin:16px 0 4px;color:#536a62;font-size:12px}
+#speak[aria-pressed=true]{background:#d0ead8}button:disabled{opacity:.6;cursor:default}
+@media(max-width:740px){main{padding:14px}.grid{grid-template-columns:1fr;gap:13px}h1{margin-top:19px}.tools{gap:5px}nav button{padding:9px;font-size:13px}
+.brand{font-size:13px}section,.pad{padding:16px}#dialog{height:218px}.scene{height:78px}footer{flex-direction:column;gap:5px}#choices button{font-size:14px;padding:10px}.top h2{font-size:23px}.row{gap:8px}}
+</style></head>
+<body><main>
+<nav><strong class="brand">KAIVIX LAB</strong><div class="tools"><button id="speak" aria-pressed="false">Read aloud</button><button id="reset">Start over</button></div></nav>
+<h1>An after-hours inquiry</h1>
+<p class="hint">Play the buyer. Choose a reply and watch Maya prepare a note for Juniper Row Realty.</p>
+<div class="grid">
+<section aria-label="Practice conversation">
+<div class="top"><div class="row"><span class="avatar" aria-hidden="true">M</span><div><h2>Maya</h2><span class="hint">AI receptionist</span></div></div><span class="label" id="stage">Inquiry</span></div>
+<div id="dialog" role="log" aria-live="polite" aria-label="Conversation"></div>
+<div class="bottom"><div id="choose" class="label">Your reply</div><div id="choices"></div></div></section>
+<aside id="card">
+<svg class="scene" viewBox="0 0 440 124" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<rect width="440" height="124" fill="#b1c9bc"/><circle cx="341" cy="47" r="32" fill="#ffe0a4"/>
+<path fill="#7caa91" d="M0 64Q90 30 165 64T330 70T460 65V125H0Z"/>
+<path fill="#51836c" d="M0 94Q146 61 254 94T440 73V124H0Z"/>
+<g fill="#235e50"><path d="M42 11L14 105H70Z M76 29L52 112H96Z M402 39L378 105H426Z M372 56L354 109H390Z"/></g>
+<path d="M105 111V62L168 25L229 61V111" fill="#f6ebce"/><path fill="#dad9bc" d="M229 111V61H326V111"/>
+<path fill="#14463e" d="M168 22H266L336 64H226Z M97 65L168 22V29L106 66Z"/>
+<path d="M128 111V75H152V111M246 111V78H308V111" fill="#2f6054"/>
+<path fill="#e8b875" stroke="#245947" stroke-width="3" d="M173 72H205V94H173ZM189 72V94M173 83H205M158 47H178V58H158Z"/>
+<path fill="#103e35" d="M0 101Q150 121 264 108T440 102V124H0Z"/></svg>
+<div class="pad"><div class="row"><span class="label">Broker inbox</span><span class="badge" id="badge">Preview only</span></div>
+<h2 id="headline">Waiting for an inquiry</h2>
+<dl id="fields"></dl><p id="note"></p></div></aside>
+</div><footer><span>Fictional properties · Guided rehearsal · No data sent or stored</span><span id="audio">Optional audio uses a local device voice, separate from Vapi.</span></footer>
+</main><script>
+/* REHEARSAL */
+const greeting = /* GREETING */;
+let app, reading = false;
+const el = id => document.getElementById(id);
+const synth = window.speechSynthesis;
+const localVoice = () => synth?.getVoices().find(v => v.localService && /^en(-|_)/i.test(v.lang));
+function speak(text){
+  if(!reading || !synth) return;
+  synth.cancel();
+  const voice = localVoice();
+  if(!voice){
+    reading=false;el("speak").setAttribute("aria-pressed","false");el("speak").textContent="Read aloud";
+    el("audio").textContent="No local English voice found. Text mode is available.";
+    el("speak").textContent="Audio unavailable";
+    return;
+  }
+  const phrase=new SpeechSynthesisUtterance(text);phrase.voice=voice;synth.speak(phrase);
+}
+function line(text,you=false){
+  const p=document.createElement("p");p.className=you?"line you":"line";p.textContent=text;
+  p.setAttribute("aria-label",(you?"Buyer. ":"Maya. ")+text);el("dialog").append(p);
+  el("dialog").scrollTop=el("dialog").scrollHeight;
+  if(!you) speak(text);
+}
+function render(focus=false){
+  const {step,answer,choices,draft:d,inbox}=app.snapshot();
+  line(answer);
+  const done=inbox || step==="closed";
+  el("stage").textContent=done?"Complete":({home:"Inquiry",budget:"Budget",mismatch:"Options",timing:"Timeline",tour:"Tour",preview:"Handoff",alias:"Buyer",consent:"Permission",verify:"Readback",review:"Review"})[step];
+  el("badge").textContent=inbox?"1 simulated note":step==="closed"?"No note":"Draft only";
+  el("card").className=inbox?"complete":"";
+  el("headline").textContent=d.home || (done?"Inquiry closed":"Waiting for an inquiry");
+  el("note").textContent=inbox?"Simulated handoff complete. No message sent or tour booked.":step==="closed"?"Nothing was saved.":"A note appears in this simulated inbox only after you approve the draft.";
+  el("fields").replaceChildren();
+  for(const [key,value] of [["Buyer",d.alias],["Budget",d.budget],["Moving",d.timing],["Showing",d.tour && d.tour!=="Information only"?d.tour+" · Unconfirmed":d.tour],["Callback",d.private?"No contact":d.phone?d.phone+" · Sample":step==="verify"?"Awaiting confirmation":null]]){
+    const div=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");
+    dt.textContent=key;dd.textContent=value||"—";div.append(dt,dd);el("fields").append(div);
+  }
+  el("choose").textContent=done?"Rehearsal complete":"Your reply";
+  el("choices").replaceChildren();
+  if(done){
+    const b=document.createElement("button");b.textContent="Try another inquiry";b.onclick=start;el("choices").append(b);
+  }
+  for(const [id,label] of Object.entries(choices)){
+    const b=document.createElement("button");b.textContent=label;
+    b.onclick=()=>{app.choose(id);line(label,true);render(true)};el("choices").append(b);
+  }
+  if(focus) el("choices").firstElementChild?.focus({preventScroll:true});
+}
+function start(){app=createRehearsal(greeting);el("dialog").replaceChildren();render()}
+el("reset").onclick=start;
+if(!synth){el("speak").disabled=true;el("speak").textContent="Text only"}
+else {
+  synth.getVoices();
+  el("speak").onclick=()=>{
+    reading=!reading;el("speak").setAttribute("aria-pressed",String(reading));
+    el("speak").textContent=reading?"Mute voice":"Read aloud";
+    if(reading) speak(app.snapshot().answer);else synth.cancel();
+  };
+}
+start();
+</script></body></html>
