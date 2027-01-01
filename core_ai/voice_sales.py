@@ -112,6 +112,25 @@ def coach(plan, intent, message, history):
             "hosting, monitoring and updates. Never invent a price or discount. "
             "If scope is unclear, ask which single task they need covered."
         )
+    elif re.search(
+        r"\b(?:nobody|no one|no agent) (?:answers?|picks? up|calls? back)\b"
+        r"|\b(?:my agent|the agent|our agent|the broker) "
+        r"(?:doesn't (?:answer|call back|pick up)|is unavailable)\b"
+        r"|\b(?:unclaimed (?:calls|leads|inquiries)|missed callbacks?|who (?:owns|takes) the callback)\b",
+        text,
+    ):
+        direction = (
+            "Explain a possible backup for an unanswered inquiry. A named person can "
+            "acknowledge the callback, then a backup can review it if it stays unclaimed. "
+            "Ask who should be the backup only if unknown. This is a proposed workflow. "
+            "Do not claim anyone has been notified or promise a callback."
+        )
+    elif re.search(r"\b(?:showing|tour) (?:confirmed|booked)|\bconfirm (?:a |the |my )?(?:showing|tour)\b", text):
+        direction = (
+            "Distinguish a requested viewing window from a confirmed appointment. "
+            "Only the brokerage or its connected calendar can confirm a showing. "
+            "Do not claim access to live listings, offer Kaivix demo slots or ask for contact details."
+        )
     elif re.search(r"\b(?:why (?:should|would) (?:i|we) switch|what makes you different)\b", text):
         direction = (
             "Compare one identical inquiry using their current process and a demo. "

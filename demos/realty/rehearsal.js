@@ -25,8 +25,13 @@ function createRehearsal(greeting) {
     if (step === "review" && lead.tour && lead.tour !== "Information only") picks.clear = "Remove the tour request";
     if (["review","inbox"].includes(step) && !lead.private)
       picks.withdraw = "Don't contact me";
+    if (step === "inbox" && lead.phone && !lead.private) {
+      if (!acknowledged && owner === "Duty agent") picks.missed = "Simulate an unanswered callback request";
+      if (!acknowledged) picks.accept = "Simulate agent acknowledgment";
+    }
     return picks;
   }
+  let owner = "Duty agent", acknowledged = false;
   function clear() {
     for (const key of Object.keys(lead)) delete lead[key];
     pending = "";
@@ -48,6 +53,14 @@ function createRehearsal(greeting) {
   function choose(id) {
     const label = options()[id];
     if (!Object.hasOwn(options(), id)) throw new Error("Choice is not available");
+    if (id === "missed") {
+      owner = "Office manager";
+      return show("inbox", "The duty agent didn't acknowledge the request. The simulated backup is now the office manager. Nobody was contacted.");
+    }
+    if (id === "accept") {
+      acknowledged = true;
+      return show("inbox", "The simulated " + owner.toLowerCase() + " acknowledged the request. No callback was made and no showing was booked.");
+    }
     if (id === "withdraw" || (id === "no" && ["consent","verify"].includes(step))) {
       delete lead.phone;
       pending = "";
@@ -105,7 +118,10 @@ function createRehearsal(greeting) {
     }
   }
   function snapshot() {
-    return {step, answer, choices:options(), draft:{...lead}, inbox:step === "inbox" ? {...lead} : null};
+    const inbox = step === "inbox" ? {...lead} : null;
+    const assignment = inbox && inbox.phone && !inbox.private
+      ? {owner, acknowledged} : null;
+    return {step, answer, choices:options(), draft:{...lead}, inbox, assignment};
   }
   return {choose, snapshot};
 }

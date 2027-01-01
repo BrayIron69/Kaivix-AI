@@ -80,3 +80,31 @@ test('stopping at the preview leaves no draft and a new inquiry is independent',
   assert.deepEqual(run().snapshot().draft,{});
   assert.throws(()=>run().choose('yes'));
 });
+test('unanswered inquiries switch once to a simulated backup without booking', () => {
+  const app = run(...buyer,'yes','fix','yes','yes');
+  assert.deepEqual(app.snapshot().assignment,{owner:'Duty agent',acknowledged:false});
+  app.choose('missed');
+  assert.throws(()=>app.choose('missed'));
+  assert.deepEqual(app.snapshot().assignment,{owner:'Office manager',acknowledged:false});
+  assert.equal(app.snapshot().inbox.phone,'202-555-0144');
+  app.choose('accept');
+  assert.equal(app.snapshot().assignment.acknowledged,true);
+  assert.match(app.snapshot().answer,/No callback was made/);
+  app.choose('withdraw');
+  assert.equal(app.snapshot().assignment,null);
+  assert.equal(app.snapshot().inbox.phone,undefined);
+  assert.deepEqual(app.snapshot().choices,{});
+});
+test('a claimed request does not escalate', () => {
+  const app = run(...buyer,'yes','yes','yes');
+  app.choose('accept');
+  assert.throws(()=>app.choose('missed'));
+  assert.deepEqual(app.snapshot().assignment,{owner:'Duty agent',acknowledged:true});
+});
+test('no permission or an unconfirmed number cannot trigger a simulated assignment', () => {
+  for(const app of [run(...buyer,'no','yes'),run(...buyer,'yes','fix'),run(...buyer,'yes','yes')]){
+    assert.equal(app.snapshot().assignment,null);
+    assert.throws(()=>app.choose('accept'));
+    assert.throws(()=>app.choose('missed'));
+  }
+});

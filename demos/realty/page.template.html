@@ -89,11 +89,14 @@ function render(focus=false){
   el("headline").textContent=d.home || (done?"Inquiry closed":"Waiting for an inquiry");
   el("note").textContent=inbox?"Simulated handoff complete. No message sent or tour booked.":step==="closed"?"Nothing was saved.":"A note appears in this simulated inbox only after you approve the draft.";
   el("fields").replaceChildren();
-  for(const [key,value] of [["Buyer",d.alias],["Budget",d.budget],["Moving",d.timing],["Showing",d.tour && d.tour!=="Information only"?d.tour+" · Unconfirmed":d.tour],["Callback",d.private?"No contact":d.phone?d.phone+" · Sample":step==="verify"?"Awaiting confirmation":null]]){
+  const {assignment}=app.snapshot();
+  const owner=assignment ? assignment.owner+(assignment.acknowledged?" · Acknowledged":" · Waiting") : null;
+  for(const [key,value] of [["Buyer",d.alias],["Budget",d.budget],["Moving",d.timing],["Showing",d.tour && d.tour!=="Information only"?d.tour+" · Unconfirmed":d.tour],["Callback",d.private?"No contact":d.phone?d.phone+" · Sample":step==="verify"?"Awaiting confirmation":null],["Demo owner",owner]]){
+    if(key==="Demo owner" && !owner) continue;
     const div=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");
     dt.textContent=key;dd.textContent=value||"—";div.append(dt,dd);el("fields").append(div);
   }
-  el("choose").textContent=done?"Rehearsal complete":"Your reply";
+  el("choose").textContent=assignment?"Simulate team response":done?"Rehearsal complete":"Your reply";
   el("choices").replaceChildren();
   if(done){
     const b=document.createElement("button");b.textContent="Try another inquiry";b.onclick=start;el("choices").append(b);
